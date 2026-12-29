@@ -1,4 +1,4 @@
-# Den magiske skov
+# MaGi
 
 Et lille 2D-eventyrspil i pixelgrafik: udforsk skoven, saml materialer, byg, tryl og kæmp mod goblinger, orker og trolde.
 

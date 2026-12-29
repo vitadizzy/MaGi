@@ -3,19 +3,24 @@ const PREY = {
   hare: { hp: 1, meat: 1, pelt: 1, run: 105, fear: 46, tall: 9 },
   deer: { hp: 4, meat: 3, pelt: 2, run: 100, fear: 105, tall: 22 },
 };
-const WILD = { forest: { hare: ['hare', 22], deer: ['deer', 9] }, frost: { hare: ['snowhare', 16], deer: ['reindeer', 6] } };
-const BACK = 2; // så mange døgn går der, før der kommer et nyt dyr, hvor man har nedlagt et
+const WILD = { forest: { hare: ['hare', 22], deer: ['deer', 9] }, wilds: { hare: ['hare', 22], deer: ['deer', 9] }, frost: { hare: ['snowhare', 16], deer: ['reindeer', 6] } };
+// Dyr får kun unger, hvis der er mindst to tilbage. BREED: så hurtigt vokser flokken pr. døgn. SPARE: under den del lader kolonierne dem være.
+const BREED = { hare: .3, deer: .18 }, SPARE = .4;
 
 class Life {
-  constructor(scene, state, calm) { Object.assign(this, { scene, state, calm, all: [], snow: [], hunted: {} }); }
+  constructor(scene, state, calm) { Object.assign(this, { scene, state, calm, all: [], snow: [], herd: {} }); }
   load(data) {
-    this.hunted = {};
-    for (const [area, kinds] of Object.entries(WILD)) for (const k of Object.keys(kinds)) {
-      const list = data?.hunted?.[area]?.[k];
-      if (Array.isArray(list)) (this.hunted[area] ||= {})[k] = list.filter(Number.isFinite).slice(-40);
-    }
+    const now = this.state.day + this.state.time; this.herd = {};
+    for (const [area, kinds] of Object.entries(WILD)) { this.herd[area] = {}; for (const [k, [, most]] of Object.entries(kinds)) {
+      // Før flokkene blev talt, huskede man kun, hvilke dyr der lige var nedlagt.
+      const n = data?.herd?.[area]?.[k], shot = (data?.hunted?.[area]?.[k] || []).filter?.(t => now - t < 2).length || 0;
+      this.herd[area][k] = Number.isFinite(n) ? Math.max(0, Math.min(most, n)) : Math.max(2, most - shot);
+    } }
   }
-  save() { const now = this.state.day + this.state.time, out = {}; for (const [a, o] of Object.entries(this.hunted)) for (const [k, l] of Object.entries(o)) { const keep = l.filter(t => now - t < BACK); if (keep.length) (out[a] ||= {})[k] = keep.map(t => Math.round(t * 100) / 100); } return { hunted: out }; }
+  save() { return { herd: Object.fromEntries(Object.entries(this.herd).map(([a, o]) => [a, Object.fromEntries(Object.entries(o).map(([k, n]) => [k, Math.round(n * 100) / 100]))])) }; }
+  breed(days) { for (const [a, o] of Object.entries(this.herd)) for (const k of Object.keys(o)) { const most = WILD[a][k][1]; if (o[k] >= 2) o[k] = Math.round(Math.min(most, o[k] + days * Math.max(BREED[k] * o[k] * (1 - o[k] / most), o[k] > most * .8 ? .3 : 0)) * 100) / 100; } }
+  spare(area, k) { const most = WILD[area]?.[k][1] || 1; return (this.herd[area]?.[k] || 0) >= Math.max(3, most * SPARE); }
+  lose(area, k) { if (this.herd[area]?.[k]) this.herd[area][k] = Math.max(0, this.herd[area][k] - 1); }
   add(kind, tex, n, far = 0) {
     const s = this.scene;
     for (let i = 0, tries = 0; i < n && tries < 400; tries++) {
@@ -30,15 +35,16 @@ class Life {
     this.all = []; this.snow = [];
     const s = this.scene, area = this.state.area;
     this.settle(60);
-    if (area === 'forest') { this.add('fly', 'flyA', 20); this.add('fly', 'flyB', 18); }
+    if (area === 'forest' || area === 'wilds') { this.add('fly', 'flyA', 20); this.add('fly', 'flyB', 18); }
     if (area === 'frost') this.snow = Array.from({ length: 160 }, (_, i) => ({ x: Math.random() * 1400, y: Math.random() * 900, v: 14 + i % 5 * 5, p: i, img: s.add.image(0, 0, 'flake').setDepth(5000).setScale(i % 4 ? 1 : 2).setAlpha(.85) }));
   }
-  // Fylder op til det antal dyr, området kan have, men ikke dem, man har nedlagt for nylig.
+  // Så mange dyr, som der er i flokken lige nu.
   settle(far = 500) {
-    const { area, day, time } = this.state;
-    for (const [kind, [tex, most]] of Object.entries(WILD[area] || {})) {
-      const gone = (this.hunted[area]?.[kind] || []).filter(t => day + time - t < BACK).length;
-      this.add(kind, tex, most - gone - this.all.filter(c => c.kind === kind).length, far);
+    const { area } = this.state;
+    for (const [kind, [tex]] of Object.entries(WILD[area] || {})) {
+      const want = Math.floor(this.herd[area][kind] + .001), have = this.all.filter(c => c.kind === kind);
+      for (const c of have.filter(c => Math.hypot(c.x - this.state.x, c.y - this.state.y) > 600).slice(0, Math.max(0, have.length - want))) { c.gone = true; c.img.destroy(); this.all = this.all.filter(o => o !== c); }
+      this.add(kind, tex, want - have.length, far);
     }
   }
   nearest(range) {
@@ -47,15 +53,13 @@ class Life {
     return best;
   }
   at(x, y) { return this.all.find(c => c.k && Math.abs(c.x - x) < (c.kind === 'deer' ? 12 : 9) && y > c.y - c.k.tall - 3 && y < c.y + 5); }
-  // Dyr, som andre væsner fanger, tæller ikke som ens eget bytte. De kommer igen næste morgen.
   strike(c, n, foe) {
     if (c.gone) return;
     const { scene, state } = this;
     c.hp -= n; Sound.play('hit'); scene.sparks.bitWood.explode(c.hp > 0 ? 5 : 12, c.x, c.y - 7);
     if (c.hp > 0) { c.scared = 5; c.wind = 4; c.img.setTint(0xffb0b0); scene.time.delayedCall(120, () => c.gone || c.img.clearTint()); return; }
-    c.gone = true; c.img.destroy(); this.all = this.all.filter(o => o !== c);
+    c.gone = true; c.img.destroy(); this.all = this.all.filter(o => o !== c); this.lose(state.area, c.kind);
     if (foe) { scene.night.leaveLoot('pelt', c, 0); return; }
-    ((this.hunted[state.area] ||= {})[c.kind] ||= []).push(state.day + state.time);
     for (let i = 0; i < c.k.meat; i++) scene.night.leaveLoot('meat', c, i);
     for (let i = 0; i < c.k.pelt; i++) scene.night.leaveLoot('pelt', c, c.k.meat + i);
     Save.touch();

@@ -160,19 +160,23 @@ body:has(#touch:not([hidden])) #zoom{bottom:204px}
   #chest #shut{grid-column:1/-1}
 }
 #talk>div{width:min(420px,100%)}
+@media(max-width:599px){#talk{padding:8px}#talk>div{padding:10px 14px;gap:6px}#talk h2,#talk p{margin:0}}
 #tbar{position:relative;height:24px;background:#0c211f;border:3px solid #0c211f}
 #tbar i{display:block;height:100%;background:#d9a34a}
 #tbar[data-mood="-1"] i{background:#c4485a}
 #tbar[data-mood="1"] i{background:#45aa6d}
 #tbar span{position:absolute;inset:0;font-size:15px;line-height:18px;text-shadow:0 1px 0 #0c211f,0 0 3px #0c211f}
 #deals{display:grid;gap:4px;font-size:15px;text-align:left}
+#talk .deal{flex-wrap:wrap}
 #talk .deal,#talk .deal span,#talk .slots button span{display:flex;align-items:center;gap:6px}
+#tend{display:flex;gap:8px}#tend button{flex:1}#talk,#chest,#pause{place-items:safe center center}
+#talk #tstate{margin:0;font-size:15px;color:#b9d8c8}
 #talk .deal i{font-style:normal;font-size:15px;color:#b9d8c8}
 #talk button:disabled{opacity:.45}
-@media(max-height:620px) and (min-width:600px){
+@media(max-height:820px) and (min-width:600px){
   #talk>div{width:min(720px,100%);grid-template-columns:1fr 1fr;align-items:start}
-  #talk #tsay{grid-column:1/-1}
-  #talk h3{grid-row:3}#deals{grid-row:4/span 4}#gifts{grid-row:4}#talk #bye{grid-row:5;grid-column:2}#talk #war{grid-row:6;grid-column:2}
+  #talk #tsay,#talk #tstate{grid-column:1/-1}
+  #talk #tstate{grid-row:2}#talk #tsay{grid-row:3}#talk h3{grid-row:4}#deals{grid-row:5/span 5}#gifts{grid-row:5}#talk #help{grid-row:6}#helps{grid-row:7}#tend{grid-row:8;grid-column:2}
   #talk{padding:8px}#talk>div{padding:10px 14px;gap:5px}#talk h2{margin:0}#talk p{margin:0}#talk button{min-height:44px}
-  #talk h3:nth-of-type(1),#deals{grid-column:1}#talk h3:nth-of-type(2),#gifts{grid-column:2}
+  #talk h3:nth-of-type(1),#deals{grid-column:1}#talk h3:nth-of-type(2),#gifts,#talk #help,#helps{grid-column:2}
 }

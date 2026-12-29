@@ -12,16 +12,26 @@ const World = (() => {
   ];
   // Hvert område har sine egne søer, stier og porte. En port står mellem to søjler, og man kommer ud foran den, den fører til.
   const AREAS = {
-    forest: { name: 'Den magiske skov', ponds: FOREST_PONDS, paths: FOREST_PATHS, gates: [{ x: 560, y: 128, to: 'cave' }, { x: 1332, y: 896, to: 'frost' }], w: 2880, h: 2240,
+    forest: { name: 'Hjemskoven', ponds: FOREST_PONDS, paths: FOREST_PATHS, gates: [{ x: 560, y: 128, to: 'cave' }, { x: 1332, y: 896, to: 'frost' }, { x: 2350, y: 890, to: 'wilds' }], w: 2880, h: 2240,
       morePonds: [[2050, 680, 170, 95], [1350, 1450, 190, 120], [2560, 1350, 150, 170], [300, 1480, 130, 90], [1750, 2060, 180, 80]],
       morePaths: [
         [[1340, 900], [1560, 1010], [1900, 1000], [2350, 900]], [[1900, 1000], [1900, 1430]],
         [[700, 960], [690, 1200], [620, 1480], [900, 1750], [1100, 1930]], [[900, 1750], [1500, 1800], [2250, 2030]],
         [[1560, 1010], [1700, 700], [1750, 440], [2200, 380], [2540, 360]],
       ],
-      // Lejre: hvem der bor der, og hvor mange. Alle ligger uden for den gamle del af skoven.
-      camps: [['goblin', 1750, 420, 3], ['goblin', 620, 1500, 3], ['goblin', 2350, 900, 4], ['orc', 1900, 1450, 3], ['orc', 1100, 1950, 3], ['orc', 2600, 1800, 4], ['troll', 2550, 350, 1], ['troll', 350, 2050, 1], ['troll', 2250, 2050, 2]],
+      // Her boede goblinger, orker og trolde før. De er flyttet til Vildskoven, men lysningerne ligger, hvor de lå, så alt andet i skoven står, hvor det stod.
+      camps: [], raids: 'wilds', gen: [['goblin', 1750, 420, 3], ['goblin', 620, 1500, 3], ['goblin', 2350, 900, 4], ['orc', 1900, 1450, 3], ['orc', 1100, 1950, 3], ['orc', 2600, 1800, 4], ['troll', 2550, 350, 1], ['troll', 350, 2050, 1], ['troll', 2250, 2050, 2]],
       stray: { slime: 8, bat: 6 } },
+    // Vildskoven: de samme ni lejre i samme rækkefølge, som de havde i startskoven, så venskaber og fjendskaber følger med.
+    wilds: { name: 'Vildskoven', wild: true, w: 2880, h: 2240, gates: [{ x: 180, y: 1130, to: 'forest' }],
+      ponds: [[1000, 1130, 170, 105], [1750, 1500, 190, 110], [620, 560, 130, 85], [2380, 640, 160, 100], [2620, 1500, 110, 150], [1350, 420, 130, 80], [900, 1890, 150, 80]],
+      paths: [[[180, 1142], [480, 1100], [760, 1180], [1100, 1330], [1420, 1200], [1950, 1050], [2300, 1000]], [[480, 1100], [420, 800], [480, 330]], [[1420, 1200], [1500, 850], [1780, 420], [2200, 330], [2560, 340]], [[760, 1180], [640, 1500], [600, 1760], [1250, 1980], [2250, 2030]], [[1950, 1050], [2150, 1400], [2560, 1800]]],
+      camps: [['goblin', 480, 330, 3], ['goblin', 640, 1560, 3], ['goblin', 1950, 1040, 4], ['orc', 1500, 850, 3], ['orc', 1250, 1970, 3], ['orc', 2560, 1800, 4], ['troll', 2560, 340, 1], ['troll', 330, 2050, 1], ['troll', 2250, 2050, 2]],
+      stray: { slime: 8, bat: 8 } },
+    grotto: { name: 'Isgrotten', deep: true, ponds: [[330, 690, 74, 44]], gates: [{ x: 720, y: 190, to: 'frost' }],
+      camps: [['orc', 1130, 760, 3]], stray: { ghost: 4, bat: 2 },
+      paths: [[[720, 200], [700, 480], [360, 660]], [[700, 480], [1130, 760]], [[1130, 760], [800, 950], [420, 940]], [[700, 480], [1120, 360]]],
+      rooms: [[720, 210, 150, 90], [700, 500, 190, 120], [340, 690, 190, 130], [1130, 760, 200, 140], [1130, 340, 180, 115], [560, 950, 250, 100]] },
     cave: {
       name: 'Krystalhulen', deep: true, ponds: [[1120, 690, 80, 44]], gates: [{ x: 720, y: 930, to: 'forest' }],
       camps: [['goblin', 270, 620, 3]], stray: { bat: 4, slime: 2 },
@@ -29,14 +39,17 @@ const World = (() => {
       rooms: [[720, 960, 150, 90], [640, 700, 190, 120], [300, 620, 160, 115], [1090, 700, 210, 145], [610, 350, 170, 110], [1090, 300, 185, 125]],
       golem: { x: 1100, y: 290 },
     },
-    frost: { name: 'Frostsletten', ponds: [[930, 330, 155, 92], [400, 850, 175, 90]], gates: [{ x: 150, y: 560, to: 'forest' }], w: 2160, h: 1680,
+    frost: { name: 'Frostsletten', ponds: [[930, 330, 155, 92], [400, 850, 175, 90]], gates: [{ x: 150, y: 560, to: 'forest' }, { x: 1990, y: 1180, to: 'grotto' }], w: 2160, h: 1680,
       morePonds: [[1800, 880, 150, 90], [900, 1400, 200, 100]], morePaths: [[[1280, 900], [1500, 1100], [1800, 1340]], [[1100, 700], [1500, 560], [1750, 500]]],
       camps: [['orc', 1750, 500, 3], ['troll', 1800, 1350, 1]], stray: { ghost: 6 },
       paths: [[[150, 572], [450, 520], [760, 600], [1100, 700], [1280, 900]], [[760, 600], [700, 300], [500, 180]]] },
   };
   const full = a => ({ w: W, h: H, camps: [], ...a, ponds: [...a.ponds, ...(a.morePonds || [])], paths: [...a.paths, ...(a.morePaths || [])] });
   const FULL = Object.fromEntries(Object.entries(AREAS).map(([k, a]) => [k, full(a)]));
-  for (const a of Object.values(FULL)) a.camps = a.camps.map(([kind, x, y, n]) => ({ kind, x, y, n, r: kind === 'troll' ? 62 : 54 }));
+  const camp = ([kind, x, y, n = 0]) => ({ kind, x, y, n, r: kind === 'troll' ? 62 : 54 });
+  // gen: de lejre, verdenen blev lavet med. first: de lejre, der bor her fra begyndelsen. Nye lejre kommer efter dem.
+  for (const a of Object.values(FULL)) { a.first = a.camps.map(camp); a.gen = a.gen ? a.gen.map(camp) : a.first; a.camps = a.first; }
+  const settleSites = sites => { for (const [id, a] of Object.entries(FULL)) a.camps = [...a.first, ...(sites?.[id] || []).map(c => ({ ...camp([c.kind, c.x, c.y]), made: true }))]; };
   let A = FULL.forest, now = 'forest';
   const smooth = t => t * t * (3 - 2 * t);
   const noise = (x, y, size, seed) => {
@@ -77,6 +90,11 @@ const World = (() => {
 
   // hw/hh: halv bredde og højde af det, man støder ind i. base: hvor foden er i billedet.
   const KINDS = {
+    // Store forekomster: de kan mines længe. hits slag giver n stumper, og der er holds i alt. De kommer ikke igen.
+    geode: { gives: 'crystal', hits: 8, n: 2, holds: 60, hw: 19, hh: 7, base: 43, glow: 'glowBlue' }, geodeRose: { gives: 'crystal', hits: 8, n: 2, holds: 60, hw: 19, hh: 7, base: 43, glow: 'glowPink' },
+    boulder: { gives: 'stone', hits: 5, n: 3, holds: 150, hw: 20, hh: 8, base: 36 }, snowboulder: { gives: 'stone', hits: 5, n: 3, holds: 150, hw: 20, hh: 8, base: 36 },
+    // Det, kolonierne bygger.
+    hut: { hw: 21, hh: 8, base: 44 }, cottage: { hw: 21, hh: 8, base: 46 }, banner: { hw: 0, hh: 0, base: 37 },
     oak: { gives: 'wood', hits: 6, n: 4, hw: 6, hh: 4, base: 62 }, blossom: { gives: 'wood', hits: 6, n: 4, hw: 6, hh: 4, base: 62 },
     pine: { gives: 'wood', hits: 6, n: 4, hw: 5, hh: 4, base: 66 },
     rock1: { gives: 'stone', hits: 5, n: 3, hw: 11, hh: 5, base: 20 }, rock2: { gives: 'stone', hits: 5, n: 3, hw: 11, hh: 5, base: 20 },
@@ -93,14 +111,14 @@ const World = (() => {
 
   // Hulen og sletten: et antal af hver slags, de sjældne først og langt fra hinanden.
   const placeRest = () => {
-    const list = [], seed = now === 'cave' ? 901 : 902;
+    const list = [], seed = now === 'cave' ? 901 : now === 'grotto' ? 903 : 902;
     let n = 0;
     const rnd = () => hash(n++, 78, seed), g0 = A.gates[0];
     const add = (kind, x, y) => list.push({ kind, x: Math.round(x), y: Math.round(y) });
     if (now === 'frost') {
       for (let x = 14; x < W; x += 31) for (const y of [34, 62, H - 26, H - 4]) add('frostpine', x + (y % 4) * 5 + rnd() * 6, y + rnd() * 5);
       for (let y = 92; y < H - 40; y += 27) for (const x of [12, 40, W - 40, W - 12]) add('frostpine', x + rnd() * 5, y + rnd() * 8);
-    } else { add('crystal', 1050, 250); add('rose', 1150, 262); add('crystal', 1180, 330); add('rose', 1030, 345); }
+    } else if (now === 'cave') { add('crystal', 1050, 250); add('rose', 1150, 262); add('crystal', 1180, 330); add('rose', 1030, 345); }
     const some = (kinds, want, gap, solid, ok = () => true) => {
       for (let i = 0, got = 0; i < 4000 && got < want; i++) {
         const x = 70 + rnd() * (W - 140), y = 96 + rnd() * (H - 160), k = kinds[Math.floor(rnd() * kinds.length)];
@@ -110,7 +128,9 @@ const World = (() => {
         add(k, x, y); got++;
       }
     };
-    if (now === 'cave') {
+    if (now === 'grotto') {
+      some(['crystal'], 5, 230, true); some(['stalag'], 5, 170, true); some(['shroomA'], 3, 200, false); some(['stalag', 'snowrock'], 34, 38, true);
+    } else if (now === 'cave') {
       some(['crystal'], 2, 300, true); some(['rose'], 2, 300, true); some(['shroomA'], 4, 200, false);
       some(['stalag', 'rock1', 'rock2'], 46, 38, true); some(['shroomB'], 6, 90, false);
     } else {
@@ -121,6 +141,7 @@ const World = (() => {
   };
 
   const placeOld = () => {
+    if (now === 'wilds') return [];
     if (now !== 'forest') return placeRest();
     const list = [];
     let n = 0;
@@ -166,11 +187,11 @@ const World = (() => {
 
   // Hele området: den gamle del, som den altid har været, og så det nye land mod øst og syd og lejrene.
   // Bærbuske: flest omkring starten, så man kan klare sig tæt på hjemmet.
-  const place = () => {
+  const placeGen = () => {
     const list = placeAll();
-    if (now === 'cave') return list;
+    if (A.deep) return list;
     let n = 0;
-    const rnd = () => hash(n++, 91, now.length), bushes = []; let kind = now === 'frost' ? 'frostbush' : 'bush';
+    const rnd = () => hash(n++, 91, now === 'wilds' ? 77 : now.length), bushes = []; let kind = now === 'frost' ? 'frostbush' : 'bush';
     const put = (want, gap, at) => { for (let i = 0, got = 0; i < 1500 && got < want; i++) {
       const [x, y] = at().map(Math.round);
       if (x < 70 || y < 96 || x > A.w - 70 || y > A.h - 60 || shore(x, y) < 10 || pathDist(x, y) < 18 || A.camps.some(c => Math.hypot(c.x - x, c.y - y) < 120)) continue;
@@ -179,16 +200,46 @@ const World = (() => {
       bushes.push({ kind, x, y }); got++;
     } };
     if (now === 'forest') put(9, 70, () => { const a = rnd() * 6.28, r = 90 + rnd() * 300; return [START.x + Math.cos(a) * r, START.y + Math.sin(a) * r]; });
-    put(now === 'forest' ? 42 : 14, 210, () => [rnd() * A.w, rnd() * A.h]);
+    put(now !== 'frost' ? 42 : 14, 210, () => [rnd() * A.w, rnd() * A.h]);
     // Lægeurter er sjældne, men et par stykker gror inden for rækkevidde af starten.
     kind = 'herb';
     if (now === 'forest') put(3, 60, () => { const a = rnd() * 6.28, r = 160 + rnd() * 330; return [START.x + Math.cos(a) * r, START.y + Math.sin(a) * r]; });
-    put(now === 'forest' ? 18 : 6, 150, () => [rnd() * A.w, rnd() * A.h]);
+    put(now !== 'frost' ? 18 : 6, 150, () => [rnd() * A.w, rnd() * A.h]);
     return [...list, ...bushes];
   };
+  // Verdenen laves først, som den altid er blevet lavet. Bagefter fjernes det, der ikke skal være der mere, så resten står, hvor det stod.
+  const place = () => {
+    const all = A; let list;
+    A = { ...all, camps: all.gen, gates: all.gates.slice(0, now === 'forest' ? 2 : 1) };
+    try { list = placeGen(); } finally { A = all; }
+    const rock = o => ['rock1', 'rock2', 'snowrock', 'stalag'].includes(o.kind), solid = o => KINDS[o.kind].hw > 0;
+    const alone = (o, gap) => list.every(p => p === o || !solid(p) || Math.hypot(p.x - o.x, (p.y - o.y) * 1.3) > gap);
+    if (now === 'forest') list = list.filter(o => !['campfire', 'tent', 'totem'].includes(o.kind));
+    if (!A.deep) {
+      // Krystaller findes kun i grotter, og oven på jorden ligger der omkring halvt så mange sten.
+      list = list.filter(o => o.kind !== 'crystal' && o.kind !== 'rose' && (!rock(o) || hash(o.x, o.y, 55) < .5 || (now === 'forest' && Math.hypot(o.x - START.x, o.y - START.y) < 330)));
+    }
+    list = list.map(o => {
+      if (o.kind === 'crystal' || o.kind === 'rose') return { ...o, kind: o.kind === 'rose' ? 'geodeRose' : 'geode' };
+      if (!A.deep && rock(o) && hash(o.x, o.y, 56) < .16 && shore(o.x, o.y) > 30 && pathDist(o.x, o.y) > 40 && alone(o, 50)) return { ...o, kind: now === 'frost' ? 'snowboulder' : 'boulder' };
+      return o;
+    });
+    if (A.deep) {
+      // I grotterne er der store stenforekomster. De små sten lige omkring dem viger pladsen.
+      const big = [], keep = list.filter(o => !rock(o) && KINDS[o.kind].hw);
+      for (const o of list.filter(rock).sort((a, b) => hash(a.x, a.y, 56) - hash(b.x, b.y, 56))) if (big.length < 7 && shore(o.x, o.y) > 24 && pathDist(o.x, o.y) > 36 && [...keep, ...big].every(p => Math.hypot(p.x - o.x, (p.y - o.y) * 1.3) > 52) && big.every(p => Math.hypot(p.x - o.x, p.y - o.y) > 130)) big.push(o);
+      list = list.filter(o => big.includes(o) || !rock(o) || big.every(p => Math.hypot(p.x - o.x, (p.y - o.y) * 1.3) > 46)).map(o => big.includes(o) ? { ...o, kind: now === 'grotto' ? 'snowboulder' : 'boulder' } : o);
+    }
+    // Plads til porte og nye lejre, som er kommet til efter, at verdenen blev lavet.
+    const made = A.camps.filter(c => c.made), gates = A.gates.slice(now === 'forest' ? 2 : 1);
+    list = list.filter(o => !gates.some(g => Math.abs(g.x - o.x) < 46 && o.y > g.y - 34 && o.y < g.y + 60) && !(solid(o) && made.some(c => Math.hypot(c.x - o.x, c.y - o.y) < c.r + 6)));
+    for (const c of made) for (const o of campThings(c)) list.push(o);
+    return list;
+  };
+  const campThings = c => [{ kind: 'campfire', x: c.x, y: c.y }, { kind: 'tent', x: c.x - 34, y: c.y - 24 }, ...(c.kind === 'troll' ? [] : [{ kind: 'tent', x: c.x + 32, y: c.y - 28 }]), ...(['orc', 'troll'].includes(c.kind) ? [{ kind: 'totem', x: c.x + (c.kind === 'orc' ? 0 : 34), y: c.y - 40 }] : [])];
   const placeAll = () => {
-    const all = A, { w, h, camps } = all, bigger = w > W;
-    A = { ...AREAS[now] };
+    const all = A, { w, h, camps } = all, bigger = w > W, W0 = now === 'wilds' ? 0 : 1398, H0 = now === 'wilds' ? 0 : 1092;
+    A = { ...AREAS[now], gates: all.gates };
     let list; try { list = placeOld(); } finally { A = all; }
     const rare = o => ['crystal', 'rose', 'shroomA'].includes(o.kind), solid = o => KINDS[o.kind].hw > 0;
     const camped = (x, y, more = 0) => camps.some(c => Math.hypot(c.x - x, c.y - y) < c.r + more);
@@ -205,25 +256,25 @@ const World = (() => {
       add('campfire', c.x, c.y); add('tent', c.x - 34, c.y - 24);
       if (c.kind !== 'troll') add('tent', c.x + 32, c.y - 28);
       if (c.kind !== 'goblin') add('totem', c.x + (c.kind === 'orc' ? 0 : 34), c.y - 40);
-      if (c.kind === 'troll') add(now === 'frost' ? 'crystal' : 'rose', c.x + 40, c.y + 10); // trolden vogter en krystal
+      if (c.kind === 'troll' && now !== 'wilds') add(now === 'frost' ? 'crystal' : 'rose', c.x + 40, c.y + 10); // trolden vogter en krystal
     }
     if (!bigger) return list;
     let n = 0;
-    const rnd = () => hash(n++, 79, now === 'forest' ? 4321 : 4322), frost = now === 'frost';
+    const rnd = () => hash(n++, 79, now === 'forest' ? 4321 : now === 'wilds' ? 4323 : 4322), frost = now === 'frost';
     const treeAt = (x, y) => { if (frost) return 'frostpine'; const zone = noise(x, y, 330, 31); return zone > .56 ? 'blossom' : zone < .38 ? 'pine' : rnd() < .12 ? 'blossom' : 'oak'; };
-    for (let x = 14; x < w; x += 31) for (const y of [34, 62, h - 26, h - 4]) if (x >= 1398 || y > H) add(treeAt(x, y), x + (y % 4) * 5 + rnd() * 6, y + rnd() * 5);
-    for (let y = 92; y < h - 40; y += 27) for (const x of [12, 40, w - 40, w - 12]) if (y >= 1092 || x > W) add(treeAt(x, y), x + rnd() * 5, y + rnd() * 8);
+    for (let x = 14; x < w; x += 31) for (const y of [34, 62, h - 26, h - 4]) if (x >= W0 || y > H) add(treeAt(x, y), x + (y % 4) * 5 + rnd() * 6, y + rnd() * 5);
+    for (let y = 92; y < h - 40; y += 27) for (const x of [12, 40, w - 40, w - 12]) if (y >= H0 || x > W) add(treeAt(x, y), x + rnd() * 5, y + rnd() * 8);
     const scatter = (tries, gap, isSolid, pick, apart = 0) => {
       for (let i = 0; i < tries; i++) {
         const x = 70 + rnd() * (w - 140), y = 96 + rnd() * (h - 150);
-        if (x < 1398 && y < 1092) continue;
+        if (x < W0 && y < H0) continue;
         if (shore(x, y) < (isSolid ? 17 : 8) || pathDist(x, y) < (isSolid ? 28 : 14) || camped(x, y, 14) || !clear(x, y, gap)) continue;
         if (apart && list.some(o => rare(o) && (o.kind === 'shroomA') === (apart < 400) && Math.hypot(o.x - x, o.y - y) < apart)) continue;
         const k = pick(x, y); if (k) add(k, x, y);
       }
     };
     const big = w * h / (W * H);
-    scatter(500, 60, true, () => frost || rnd() < .5 ? 'crystal' : 'rose', 430);
+    if (now !== 'wilds') scatter(500, 60, true, () => frost || rnd() < .5 ? 'crystal' : 'rose', 430);
     scatter(500, 18, false, () => 'shroomA', 390);
     scatter(170 * big, 40, true, () => frost ? 'snowrock' : rnd() < .5 ? 'rock1' : 'rock2');
     scatter((frost ? 420 : 900) * big, 38, true, (x, y) => noise(x, y, 130, frost ? 71 : 61) > .4 && treeAt(x, y));
@@ -233,15 +284,21 @@ const World = (() => {
   };
 
   // Alle, der bor i området. De har faste navne, så man kan huske, hvem der er slået ihjel.
-  const residents = () => {
+  // who(i) giver dem, der bor i lejr nummer i lige nu. Uden den er det dem, der boede der fra begyndelsen.
+  const residents = who => {
     const out = [];
-    A.camps.forEach((c, i) => { for (let j = 0; j < c.n; j++) { const a = .6 + j / c.n * 6.28; out.push({ id: `${now}:${i}.${j}`, camp: i, kind: c.kind, x: c.x + Math.cos(a) * 28, y: c.y + 10 + Math.sin(a) * 22 }); } });
+    A.camps.forEach((c, i) => {
+      for (const { j, young } of who ? who(i) : Array.from({ length: c.n }, (_, j) => ({ j }))) {
+        const old = j < c.n, a = old ? .6 + j / c.n * 6.28 : j * 2.4, r = old ? 28 : 34 + j % 3 * 7;
+        out.push({ id: `${now}:${i}.${j}`, camp: i, kind: c.kind, young, x: c.x + Math.cos(a) * r, y: c.y + 10 + Math.sin(a) * r * .78 });
+      }
+    });
     if (A.golem) out.push({ id: now + ':golem', kind: 'golem', ...A.golem });
     let n = 0;
-    const rnd = () => hash(n++, 83, now.length), g0 = now === 'forest' ? START : A.gates[0];
+    const rnd = () => hash(n++, 83, now === 'wilds' ? 99 : now === 'grotto' ? 98 : now.length), g0 = now === 'forest' ? START : A.gates[0];
     for (const [kind, want] of Object.entries(A.stray)) for (let i = 0, tries = 0; i < want && tries < 900; tries++) {
       const x = 80 + rnd() * (A.w - 160), y = 100 + rnd() * (A.h - 170);
-      if (shore(x, y) < 14 || Math.hypot(x - g0.x, y - g0.y) < (now === 'forest' ? 560 : 330) || A.camps.some(c => Math.hypot(c.x - x, c.y - y) < 200) || out.some(o => Math.hypot(o.x - x, o.y - y) < 150)) continue;
+      if (shore(x, y) < 14 || Math.hypot(x - g0.x, y - g0.y) < (now === 'forest' ? 560 : 330) || A.gen.some(c => Math.hypot(c.x - x, c.y - y) < 200) || out.some(o => Math.hypot(o.x - x, o.y - y) < 150)) continue;
       out.push({ id: `${now}:${kind}${i++}`, kind, x, y });
     }
     return out;
@@ -261,6 +318,8 @@ const World = (() => {
     frost: colors({ ...GREEN, g0: '#bcd0e6', g1: '#d0e0f0', g2: '#e4eff9', blade: '#ffffff', dark: '#a5bdd9', p0: '#a9a8c6', p1: '#bbbad4', p2: '#8d8bb0',
       bank: '#7f93b5', bankD: '#5d7096', sand: '#f4fbff', w0: '#4a86b8', w1: '#5f9dca', w2: '#8cc4e2', foam: '#ffffff', fA: '#ffffff', fB: '#eaf6ff', fC: '#9fd4f5' }),
   };
+  PAINT.wilds = colors({ ...GREEN, g0: '#2f7a63', g1: '#388a68', g2: '#46996c', blade: '#64b37a', dark: '#256457', p0: '#a8846a', p1: '#b99679', p2: '#8b6a58', fA: '#c9b6ff', fB: '#ff9a86', fC: '#ffd0e6' });
+  PAINT.grotto = colors({ ...GREEN, g0: '#4f6c94', g1: '#5c7ba3', g2: '#6b8cb3', blade: '#9cc0de', dark: '#3f597e', p0: '#7d8cab', p1: '#8d9cba', p2: '#667596', bank: '#3d5478', bankD: '#2c3d5c', sand: '#bcd6ea', w0: '#1d5f86', w1: '#2a80a5', w2: '#4fb0cc', foam: '#e0fbff', fA: '#dff4ff', fB: '#a8fff4', fC: '#9fd4f5' });
   const WALL = colors({ top: '#1d1a33', edge: '#4b4776', a: '#33305a', b: '#2a2749', c: '#3e3a6a' });
   // Jorden males i felter, efterhånden som man nærmer sig. paint(x, y, size) giver { c, step }, og step(ms) maler videre, til feltet er færdigt.
   const paint = (x0, y0, size) => {
@@ -327,5 +386,5 @@ const World = (() => {
       d[i] = col[0]; d[i + 1] = col[1]; d[i + 2] = col[2]; d[i + 3] = 255;
     }
   };
-  return { get W() { return A.w; }, get H() { return A.h; }, START, RUNE, KINDS, place, residents, paint, water, shore, wet, byGate, AREAS, use(id) { now = id; A = FULL[id]; }, get here() { return A; } };
+  return { get W() { return A.w; }, get H() { return A.h; }, START, RUNE, KINDS, place, residents, campThings, settle: settleSites, camp: id => { const [a, i] = id.split(':'); return FULL[a]?.camps[i]; }, areas: FULL, pathDist, paint, water, shore, wet, byGate, AREAS, use(id) { now = id; A = FULL[id]; }, get here() { return A; } };
 })();

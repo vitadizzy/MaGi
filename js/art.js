@@ -347,6 +347,53 @@ const Art = (() => {
     g.drawImage(fire, 4, k ? 6 : 5, 12, k ? 12 : 13);
     return c;
   };
+  // Hytter: ler og strå hos væsnerne, bjælker og tegl hos menneskene. Begge med dør og en skorsten eller et kranium.
+  const hut = () => {
+    const c = make(56, 52), g = c.getContext('2d'), px = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    shadow(g, 28, 46, 25, 4);
+    px(OUT, 8, 26, 40, 21); px('#a86a4b', 9, 26, 38, 20); px('#c98a5c', 9, 26, 12, 20); px('#8a4f3a', 39, 26, 8, 20);
+    for (let i = 0; i < 26; i++) px(hash(i, 1, 3) > .5 ? '#8a4f3a' : '#d9a878', 10 + Math.floor(hash(i, 2, 3) * 35), 28 + Math.floor(hash(i, 3, 3) * 16), 2, 1);
+    for (let y = 3; y < 30; y++) { const w = Math.round(4 + (y - 3) * .88); for (let x = -w; x <= w; x++) px(Math.abs(x) === w || y === 29 || y === 3 ? OUT : (y + (x & 2)) % 7 === 0 ? '#8a6a3a' : x < -w * .3 ? '#f0cf82' : x < w * .4 ? '#d6ab5a' : '#b0843f', 28 + x, y, 1, 1); }
+    px(OUT, 22, 31, 12, 16); px('#2a1530', 23, 32, 10, 15); px('#dc5a6c', 23, 32, 3, 11); px('#a33a5e', 26, 32, 1, 9);
+    px(OUT, 24, 17, 9, 8); px('#f6ecd9', 25, 18, 7, 5); px(OUT, 26, 19, 2, 2); px(OUT, 30, 19, 1, 2); px('#f6ecd9', 26, 23, 4, 1);
+    return c;
+  };
+  const cottage = () => {
+    const c = make(56, 54), g = c.getContext('2d'), px = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    shadow(g, 28, 48, 25, 4);
+    px(OUT, 38, 2, 8, 16); px('#8d93b0', 39, 3, 6, 15); px('#b9c0d2', 39, 3, 2, 15);
+    px(OUT, 7, 26, 42, 23); for (let y = 27; y < 48; y += 4) { px('#c98a5c', 8, y, 40, 3); px('#e8b57c', 8, y, 40, 1); px('#74413a', 8, y + 3, 40, 1); }
+    px(OUT, 7, 26, 2, 23); px(OUT, 47, 26, 2, 23);
+    for (let y = 8; y < 30; y++) { const w = Math.round(13 + (y - 8) * .62); for (let x = -w; x <= w; x++) px(Math.abs(x) === w || y === 8 || y === 29 ? OUT : (y - 8) % 5 === 4 ? '#8c3450' : (x + 60 + ((y - 8) / 5 | 0) * 3) % 6 === 0 ? '#a33a5e' : x < -w * .2 ? '#f08a8a' : '#dc5a6c', 28 + x, y, 1, 1); }
+    px(OUT, 14, 33, 11, 16); px('#7d4a3a', 15, 34, 9, 14); px('#a86a4b', 15, 34, 3, 14); px('#ffd86b', 21, 41, 2, 2);
+    px(OUT, 31, 33, 12, 10); px('#ffe9a0', 32, 34, 10, 8); px('#fff8dc', 32, 34, 4, 3); px(OUT, 36, 34, 2, 8); px(OUT, 32, 37, 10, 1); px('#6fc29a', 31, 43, 12, 2); px('#e0559b', 33, 42, 2, 2); px('#ffd86b', 38, 42, 2, 2);
+    return c;
+  };
+  const banner = () => {
+    const c = make(20, 40), g = c.getContext('2d'), px = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    shadow(g, 6, 37, 5, 2); px(OUT, 4, 1, 4, 37); px('#c98a5c', 5, 2, 2, 35); px('#ffd86b', 5, 1, 2, 2);
+    px(OUT, 8, 4, 12, 13); px('#7147b8', 8, 5, 11, 11); px('#a274e0', 8, 5, 11, 2); px('#ffd86b', 12, 8, 3, 5); px('#ffd86b', 11, 9, 5, 2); px(OUT, 17, 13, 3, 4); g.clearRect(18, 14, 2, 3);
+    return c;
+  };
+  // De store forekomster: en stenblok, og en klippe med krystaller i.
+  const boulder = snow => {
+    const c = make(56, 44), g = c.getContext('2d');
+    shadow(g, 28, 37, 24, 5);
+    blobs(g, 56, 41, [[43, 28, 11, 10], [12, 29, 10, 9], [27, 20, 18, 17]], ['#57567c', '#7a7c9e', '#a3a9c2', '#d3dae2'], .16, 21);
+    for (const [x, y, w, h] of [[25, 12, 1, 7], [26, 18, 1, 5], [36, 22, 4, 1], [14, 27, 5, 1], [18, 28, 1, 4], [31, 31, 1, 5]]) { g.fillStyle = '#57567c'; g.fillRect(x, y, w, h); }
+    if (!snow) { g.fillStyle = '#6fc29a'; g.fillRect(6, 34, 7, 2); g.fillRect(9, 32, 4, 2); g.fillRect(38, 35, 6, 2); }
+    else for (let x = 2; x < 54; x++) for (let y = 1; y < 34; y++) if (g.getImageData(x, y, 1, 1).data[3] > 250) { g.fillStyle = '#f4fbff'; g.fillRect(x, y + 1, 1, 3 + (hash(x >> 1, 3, 5) * 4 | 0)); break; }
+    return c;
+  };
+  const geode = T => {
+    const c = make(56, 52), g = c.getContext('2d');
+    shadow(g, 28, 44, 23, 5);
+    blobs(g, 56, 48, [[43, 38, 10, 7], [12, 38, 10, 7], [28, 37, 17, 9]], ['#3e3a6a', '#5c5890', '#8683b8', '#b3b0da'], .16, 8);
+    shard(g, 17, 38, 4, 20, -6, T); shard(g, 39, 38, 4, 22, 6, T); shard(g, 23, 40, 4, 28, -2, T); shard(g, 33, 40, 4, 25, 3, T); shard(g, 28, 43, 5, 36, 0, T); shard(g, 9, 41, 2, 10, -3, T); shard(g, 47, 41, 2, 11, 3, T);
+    return c;
+  };
+  const HUM = { o: OUT, r: '#8a4f3a', R: '#6b3a30', s: '#ffd9b8', p: '#ff9d9d', t: '#4f8fd0', T: '#33659c', b: '#6b4030', y: '#ffd86b', a: '#f3ead9' };
+  const humanRows = legs => ['.....oooooo.....', '....orrrrrRo....', '...orrrrrrrRo...', '...orssssssRo...', '...ossossoso....', '...ossossoso....', '...opsssspso....', '....osssso......', '...otttttTo.....', '..ottaatttTo....', '..otoaatToTo....', '..osoaattoso....', '...ooyyyyoo.....', '...ottttTTo.....', ...legs];
   const totem = () => {
     const c = make(16, 44), g = c.getContext('2d'), px = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
     shadow(g, 8, 41, 6, 2);
@@ -460,6 +507,9 @@ const Art = (() => {
       glowBlue: glow(40, '110,240,255'), glowPink: glow(40, '255,130,210'), glowGold: glow(12, '255,235,140'),
       ...icons, ...foes,
       ghost0: fromRows(ghostRows(['..obaaabbbbco...', '...obbobbocco...', '....oo.oo.oo....']), ICE), ghost1: fromRows(ghostRows(['...obaaabbbbco..', '...occobbobbo...', '....oo.oo.oo....']), ICE),
+      human0: fromRows(humanRows(['...obbo.obbo....', '...obbo.obbo....', '...oooo.oooo....']), HUM), human1: fromRows(humanRows(['....obboobo.....', '....obbobbo.....', '....ooooooo.....']), HUM),
+      hut: hut(), cottage: cottage(), banner: banner(), boulder: boulder(), snowboulder: boulder(true), geode: geode(['#2b93c9', '#48d8e8', '#a8fff4']), geodeRose: geode(['#a8449f', '#f074c0', '#ffc4e4']),
+      gate_wilds: gate(['#4a2a1f', '#a8562f', '#ffc05a']), gate_grotto: gate(['#1f4f8a', '#4f9ae0', '#d6f2ff']),
       goblin0: fromRows(goblinRows(['...oGo..oGo.....', '...oBBo.oBBo....', '...oooo.oooo....']), GOB), goblin1: fromRows(goblinRows(['....oGooGo......', '....oBBBBo......', '....oooooo......']), GOB),
       orc0: orc(0), orc1: orc(1), troll0: troll(0), troll1: troll(1), tent: tent(), campfire: campfire(0), campfire1: campfire(1), totem: totem(),
       golem0: golem(0), golem1: golem(1), hare0: hare(0, { a: '#c98a5c', b: '#a0603f' }), hare1: hare(1, { a: '#c98a5c', b: '#a0603f' }), snowhare0: hare(0, { a: '#eaf3fb', b: '#bcd0e6' }), snowhare1: hare(1, { a: '#eaf3fb', b: '#bcd0e6' }),

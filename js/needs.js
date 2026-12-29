@@ -15,7 +15,7 @@ const WEAR = { from: 85, walk: { rest: .42, warm: .38 }, far: 620, short: 120 };
 const HOME = { most: 140, heal: 3, hunger: .6 }; // inde i et lukket hus heler man hurtigere og bliver langsommere sulten
 
 // Kulde: hvor meget varme man vinder eller mister pr. sekund. Kappen holder på varmen.
-const HEAT = { forest: [.5, -.16], cave: [-.12, -.12], frost: [-.3, -.55], fire: 2.5, near: 58, cloak: [1, .5, .25] };
+const HEAT = { forest: [.5, -.16], wilds: [.5, -.16], grotto: [-.25, -.25], cave: [-.12, -.12], frost: [-.3, -.55], fire: 2.5, near: 58, cloak: [1, .5, .25] };
 const CLOAK = [5, 10], CLOAKS = ['', 'skindkappe', 'vinterkappe'];
 // Sygdomme går over af sig selv efter et stykke tid (sekunder), hurtigere hjemme, eller med en urt.
 const ILLS = {
@@ -109,7 +109,7 @@ class Needs {
     const { area, time, cloak } = this.state, base = HEAT[area][time >= NIGHT.dusk && time < NIGHT.dawn ? 1 : 0];
     if (this.fire) return HEAT.fire;
     if (base > 0) return base;
-    if (this.home && area !== 'frost') return .15;
+    if (this.home && area !== 'frost' && area !== 'grotto') return .15;
     return base * HEAT.cloak[cloak] * (this.home ? .2 : 1);
   }
   fall(k) {
@@ -282,11 +282,12 @@ class Needs {
     if (fresh) this.sleep();
     return 900;
   }
-  sleep() {
+  // host: navnet på de venner, man sover hos.
+  sleep(host = '') {
     const { state, scene } = this, night = scene.night, late = state.time >= .55;
     if (night.nearest(220)) return this.say('Du kan ikke sove med fjender så tæt på');
     if (!late && state.rest > 85) return this.say('Du er ikke træt endnu');
-    const home = this.indoors(), band = late && state.time < .88 ? scene.folk.plot() : null; // natten kan blive afbrudt
+    const home = !!host || this.indoors(), band = !host && late && state.time < .88 ? scene.folk.plot() : null; // natten kan blive afbrudt
     if (scene.builder.on) scene.builder.toggle();
     scene.leaving = true; scene.cameras.main.fadeOut(700); Sound.play('dusk');
     scene.time.delayedCall(850, () => {
@@ -300,7 +301,7 @@ class Needs {
       if (band) { state.time += part; night.phase = 'night'; }
       else if (late) { state.day++; state.time = 0; night.phase = 'day'; scene.folk.dawn(); } else state.time = Math.min(.999, state.time + part);
       // Varmen følger stedet: hjemme eller ved et bål holder man den, ude i kulden gør man ikke.
-      this.home = home; this.fire = this.byFire();
+      this.home = home; this.fire = !!host || this.byFire();
       state.warm = Math.max(5, Math.min(100, state.warm + this.heat * sec * .5));
       if (state.warm < 20) this.fall('cold');
       this.heals(sec); this.older(part);
@@ -310,6 +311,7 @@ class Needs {
       if (band) { scene.folk.raid(band); return this.say(`Du vågner ved et horn. ${RACES[band.c.kind].many} er på vej mod dit hus`, 6000); }
       if (late) Sound.play('dawn');
       if (state.warm < 20) this.say('Du frøs hele natten og er blevet forkølet. Sov i et hus eller ved et bål', 6000);
+      else if (host) this.say(late ? `Godmorgen. Du sov trygt hos ${host}. Dag ${state.day}` : `Du tog en god lur hos ${host}`, 5000);
       else this.say(home ? (late ? `Godmorgen. Du sov trygt i dit hus. Dag ${state.day}` : 'Du tog en god lur i dit hus') : (late ? 'Du sov uroligt under åben himmel. I et lukket hus sover du bedre' : 'Du hvilede dig lidt. I et lukket hus sover du bedre'), 5000);
     });
   }

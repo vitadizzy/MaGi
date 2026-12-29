@@ -3,7 +3,8 @@
   const ITEMS = { wood: 'Træ', stone: 'Sten', crystal: 'Krystaller', blue: 'Blå svampe', red: 'Røde svampe', berry: 'Bær', meat: 'Råt kød', cooked: 'Stegt kød', herb: 'Urter', pelt: 'Skind' };
   const PLUCK = g => g === 'shroom' || g === 'berry' || g === 'herb', EDIBLE = Object.keys(MEALS), TAPS = { herb: 'Tag en urt (H)', pelt: 'Sy en kappe (K)' }, EXTRA = ['berry', 'meat', 'cooked', 'herb', 'pelt'], CRAFTED = ['axe', 'sledge', 'bow'];
   const SPEED = 88, REACH = 30;
-  const REGROW = { wood: 360e3, stone: 480e3, crystal: 1800e3, blue: 1200e3, red: 180e3, berry: 420e3, herb: 900e3 }, MAX_LOOSE = 200;
+  // Sten og krystaller kommer ikke igen. Et fældet træ bliver først til en spire og er stort igen efter tre døgn.
+  const REGROW = { wood: 1440e3, stone: Infinity, crystal: Infinity, blue: 1200e3, red: 180e3, berry: 420e3, herb: 900e3 }, MAX_LOOSE = 200;
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   let saved = null;
   const state = { area: 'forest', areas: {}, x: World.START.x, y: World.START.y, bag: { wood: 0, stone: 0, crystal: 0, blue: 0, red: 0, berry: 0, meat: 0, cooked: 0, herb: 0, pelt: 0 }, mode: null, food: 100, water: 100, warm: 100, rest: 100, ill: {}, age: {}, cloak: 0, known: {}, hp: NIGHT.hp, time: .05, day: 1, mana: RULES.mana, tools: { axe: 0, sledge: 0, bow: 0 }, tool: 'wand', playing: false };
@@ -61,6 +62,7 @@
       this.night = new Night(this, state, (...a) => this.builder.say(...a), calm);
       this.folk = new Folk(this, state, (...a) => this.builder.say(...a));
       this.life = new Life(this, state, calm);
+      this.colony = new Colony(this, state, (...a) => this.builder.say(...a));
       this.needs = new Needs(this, state, (...a) => this.builder.say(...a));
       this.icon = icon; this.items = ITEMS;
       this.cooked = () => { drawBag('cooked'); Save.touch(); }; this.ended = ended;
@@ -86,9 +88,44 @@
       if (!t.shown) this.show(t, false);
     }
     grow(t) {
-      t.gone = 0; t.hits = t.k.hits; t.stump?.destroy(); t.stump = null;
+      t.gone = 0; t.hits = t.k.hits; t.stump?.destroy(); t.stump = null; t.sap = 0;
       if (t.k.bare) t.img.setTexture(t.kind);
       t.img.setVisible(true); t.glow?.setVisible(true);
+    }
+    // Et træ på vej op igen: en spire, der langsomt bliver større på stubbens plads.
+    sprout(t) {
+      const p = (Date.now() - t.gone) / REGROW.wood, s = p < .3 ? 0 : Math.min(.75, .15 + Math.floor((p - .3) * 12) / 12);
+      if (s === (t.sap || 0) || !t.stump) return;
+      t.sap = s;
+      if (s) t.stump.setTexture(t.kind).setOrigin(.5, t.k.base / art[t.kind].height).setScale(s); else t.stump.setTexture('stump').setOrigin(.5, 13 / 18).setScale(1);
+    }
+    // Tager n stumper af en stor forekomst. Den bliver mindre og mindre, og til sidst er den væk for altid. Giver det, der var.
+    mine(t, n) {
+      n = Math.min(n, t.left); t.left -= n; t.hits = t.k.hits; this.heft(t);
+      return n;
+    }
+    heft(t) {
+      if (t.left > 0) { const s = .7 + .3 * t.left / t.k.holds; t.img.setScale(s); return; }
+      t.gone = 1; t.img.setVisible(false); if (t.glow) { this.tweens.killTweensOf(t.glow); t.glow.setVisible(false); }
+    }
+    // Stiller noget nyt op i verdenen, mens man er der.
+    raise(o) {
+      const t = this.addThing(o), x = Math.floor(t.x / BLOCK) * BLOCK, y = Math.floor(t.y / BLOCK) * BLOCK;
+      this.things.push(t); this.index(t); if (t.k.hw) this.solid.push(t); if (t.k.flicker) this.flicker.push(t);
+      let b = this.blocks.find(b => b.x === x && b.y === y); if (!b) this.blocks.push(b = { x, y, on: false, list: [] });
+      b.list.push(t); this.show(t, b.on);
+      return t;
+    }
+    uproot(t) {
+      t.img.destroy(); t.glow?.destroy(); t.stump?.destroy(); t.gone = 1; this.faded.delete(t);
+      for (const k of ['things', 'solid', 'gather', 'trees']) this[k] = this[k].filter(o => o !== t);
+      for (const list of [...this.cells.values(), ...this.blocks.map(b => b.list)]) { const i = list.indexOf(t); if (i >= 0) list.splice(i, 1); }
+    }
+    // En ny lejr bliver til: træerne ryddes, jorden trædes flad, og telte og bål kommer op.
+    found(c) {
+      for (const t of this.near(c.x, c.y, c.r + 6)) if (t.k.hw) this.uproot(t);
+      for (const o of World.campThings(c)) this.raise(o);
+      this.wipeGround(); this.ground(this.view(), true);
     }
     // Ting ligger i felter, så man kun skal se på dem, der er tæt på.
     index(t) { const k = Math.floor(t.x / CELL) * 1000 + Math.floor(t.y / CELL), c = this.cells.get(k); c ? c.push(t) : this.cells.set(k, [t]); }
@@ -134,9 +171,10 @@
       if (data?.mode === 'hard' && data.hp <= 0) data = null; // man døde på Hård, lige før siden blev lukket
       // Verdener fra før der var et valg fortsætter på Normal. En helt ny verden spørger.
       state.mode = !data || data.mode === null ? null : data.mode === 'hard' ? 'hard' : 'normal';
-      state.news = !data ? 0 : data.food === undefined ? 1 : data.warm === undefined ? 2 : data.stash === undefined ? 3 : data.folk === undefined ? 4 : 0;
+      state.news = !data ? 0 : data.food === undefined ? 1 : data.warm === undefined ? 2 : data.stash === undefined ? 3 : data.folk === undefined ? 4 : !data.colony ? 5 : 0;
+      data = Colony.upgrade(data);
       // Skoven ligger yderst i det gemte, som den altid har gjort. De nye områder ligger under areas.
-      state.areas = { forest: data, cave: data?.areas?.cave, frost: data?.areas?.frost };
+      state.areas = { ...Object.fromEntries(Object.keys(World.AREAS).map(k => [k, data?.areas?.[k]])), forest: data };
       const area = Object.hasOwn(World.AREAS, data?.area ?? '') ? data.area : 'forest';
       for (const k of Object.keys(ITEMS)) state.bag[k] = Math.max(0, Math.floor(+data?.bag?.[k] || 0));
       // Før trin 3 var alle svampe ens. De gamle deles ligeligt i blå og røde.
@@ -148,7 +186,8 @@
       state.tool = Object.hasOwn(TOOLS, data?.tool ?? '') && this.belt.has(data.tool) ? data.tool : 'wand';
       this.belt.rearm();
       this.needs.load(data); this.life.load(data); this.folk.load(data);
-      this.night.load(data);
+      this.night.load(data); this.colony.load(data);
+      if (!Object.keys(this.folk.camps).includes('forest:0')) this.folk.of('forest:0').rep = HUMANS.rep;
       this.enter(area,+data?.x || World.START.x, +data?.y || World.START.y);
       drawBag(); this.belt.draw();
     }
@@ -157,7 +196,8 @@
     pack() {
       return {
         chests: this.builder.chests(), built: this.builder.read(), loose: this.loose.map(d => `${d.item}:${Math.round(d.x)},${Math.round(d.y)}`),
-        gone: this.gather.filter(t => t.gone).map(t => `${t.x},${t.y}:${t.gone}`),
+        gone: this.gather.filter(t => t.gone && !t.k.holds).map(t => `${t.x},${t.y}:${t.gone}`),
+        mined: Object.fromEntries(this.gather.filter(t => t.k.holds && t.left < t.k.holds).map(t => [`${t.x},${t.y}`, t.k.holds - t.left])),
       };
     }
     // Skifter område: rydder det gamle, tegner det nye og lægger det gemte på plads.
@@ -174,7 +214,7 @@
       this.gather = this.things.filter(t => t.k.gives);
       this.trees = this.things.filter(t => t.k.gives === 'wood');
       this.flicker = this.things.filter(t => t.k.flicker);
-      this.gates = World.here.gates.map(g => ({ ...g, img: this.add.image(g.x, g.y, 'gate_' + g.to).setOrigin(.5, 47 / 52).setDepth(g.y - 2), glow: this.add.image(g.x, g.y - 16, g.to === 'cave' ? 'glowPink' : 'glowBlue').setBlendMode('ADD').setDepth(4000).setScale(.8) }));
+      this.gates = World.here.gates.map(g => ({ ...g, img: this.add.image(g.x, g.y, 'gate_' + g.to).setOrigin(.5, 47 / 52).setDepth(g.y - 2), glow: this.add.image(g.x, g.y - 16, g.to === 'cave' ? 'glowPink' : g.to === 'wilds' ? 'glowGold' : 'glowBlue').setBlendMode('ADD').setDepth(4000).setScale(.8) }));
       this.solid = [...this.things.filter(t => t.k.hw), ...World.here.gates.flatMap(g => [-16, 16].map(dx => ({ x: g.x + dx, y: g.y - 1, k: { hw: 5, hh: 4 } })))];
       for (const t of this.things) this.index(t);
       for (const t of this.solid) if (!t.img) this.index(t);
@@ -187,15 +227,20 @@
       this.blocks = [...blocks.values()];
       const data = state.areas[id];
       const gone = new Map(Array.isArray(data?.gone) ? data.gone.map(g => String(g).split(':')) : []);
-      for (const t of this.gather) { const at = +gone.get(t.x + ',' + t.y); if (at) this.clear(t, Math.min(at, Date.now())); }
+      for (const t of this.gather) {
+        if (t.k.holds) { const used = +data?.mined?.[t.x + ',' + t.y]; if (used > 0) { t.left = Math.max(0, t.k.holds - Math.floor(used)); this.heft(t); } continue; }
+        // I gamle verdener ville stenene være kommet igen, så dem får man én gang endnu.
+        const at = +gone.get(t.x + ',' + t.y); if (at && !(t.k.gives === 'stone' && !data.mined)) this.clear(t, Math.min(at, Date.now()));
+      }
       for (const l of Array.isArray(data?.loose) ? data.loose.slice(-MAX_LOOSE) : []) {
         const m = /^(wood|stone|crystal|meat|pelt|berry|cooked):(\d+),(\d+)$/.exec(l);
         if (m) this.lay(m[1], +m[2], +m[3]);
       }
       this.builder.load(data?.built); this.builder.fill(data?.chests);
       this.rune.setVisible(id === 'forest');
-      for (const f of this.flies) f.s.setVisible(id === 'forest');
+      for (const f of this.flies) f.s.setVisible(id === 'forest' || id === 'wilds');
       for (const s of this.shine) [s.x, s.y] = s.at();
+      state.x = x; state.y = y; this.colony.enter();
       this.moveTo(x, y);
       this.night.enter(); this.life.enter();
       const v = this.view(); this.cull(v); this.ground(v, true);
@@ -248,7 +293,7 @@
 
     addThing(o) {
       const k = World.KINDS[o.kind], h = art[o.kind].height;
-      const t = { ...o, k, hits: k.hits, img: this.add.image(o.x, o.y, o.kind).setOrigin(.5, k.base / h).setDepth(o.y) };
+      const t = { ...o, k, hits: k.hits, left: k.holds, img: this.add.image(o.x, o.y, o.kind).setOrigin(.5, k.base / h).setDepth(o.y) };
       if (k.gives !== 'crystal') t.img.setFlipX(Art.hash(o.x, o.y) > .5);
       if (k.glow) {
         t.glow = this.add.image(o.x, o.y - 9, k.glow).setBlendMode('ADD').setDepth(4000).setScale(k.hw ? .9 : .4);
@@ -371,7 +416,7 @@
 
     smash(t, n) {
       this.bits(t, 18); if (!t.k.item) Sound.play(t.k.gives === 'crystal' ? 'crystal' : 'fall');
-      this.clear(t, Date.now());
+      if (t.k.holds) { n = this.mine(t, n); if (t.gone) this.builder.say(t.k.gives === 'crystal' ? 'Krystallen er brugt op' : 'Stenen er brugt op', 2500); } else this.clear(t, Date.now());
       const item = t.k.item || t.k.gives;
       if (t.k.item) for (let i = 0; i < (t.k.yield || 1); i++) this.drops.push({ s: this.add.image(t.x + i * 7, t.y - 8, 'item_' + item).setDepth(t.y + 2).setScale(.8), item, vx: i * 8, vy: -10, age: -i * .12 });
       else for (let i = 0; i < n; i++) {
@@ -427,7 +472,7 @@
       this.arrow.setVisible(!spot && !aim && this.harvests(t));
       this.held = c.act;
       if (state.playing) this.belt.rest(dt, this.needs.mana);
-      if (t) this.arrow.setTexture(this.belt.problem(t.k.gives) ? 'arrowNo' : 'arrow').setPosition(t.x, t.y - { wood: 30, stone: 27, crystal: 36, shroom: 25, berry: 24, herb: 22 }[t.k.gives] + (calm ? 0 : Math.sin(now / 160) * 2));
+      if (t) this.arrow.setTexture(this.belt.problem(t.k.gives) ? 'arrowNo' : 'arrow').setPosition(t.x, t.y - { wood: 30, stone: t.k.holds ? 40 : 27, crystal: 48, shroom: 25, berry: 24, herb: 22 }[t.k.gives] + (calm ? 0 : Math.sin(now / 160) * 2));
       this.builder.update(this.look, c.act);
       this.night.update(dt, now);
       this.life.update(dt, now);
@@ -468,7 +513,7 @@
         if (d.fly || Math.hypot(d.x - state.x, d.y - state.y) > 12) return true;
         d.s.destroy(); this.got(d.item); return false;
       });
-      if (now > (this.nextGrow || 0) && (this.nextGrow = now + 1000)) for (const o of this.gather) if (o.gone && Date.now() - o.gone > REGROW[o.k.item || o.k.gives] && Math.hypot(o.x - state.x, o.y - state.y) > 60 && !this.builtOn(o)) this.grow(o);
+      if (now > (this.nextGrow || 0) && (this.nextGrow = now + 1000)) for (const o of this.gather) if (o.gone && o.k.gives === 'wood' && (this.sprout(o), false)) continue; else if (o.gone && Date.now() - o.gone > REGROW[o.k.item || o.k.gives] && Math.hypot(o.x - state.x, o.y - state.y) > 60 && !this.builtOn(o)) this.grow(o);
       const s = this.savedAt;
       if (state.playing && now - s.now > 8000) {
         if (Math.hypot(s.x - state.x, s.y - state.y) > 8) { s.x = state.x; s.y = state.y; Save.touch(); }
@@ -476,7 +521,7 @@
       }
       if (!calm) this.rune.setAlpha(.55 + Math.sin(now / 900) * .3);
       const wrap = (a, lo, n) => lo + ((a - lo) % n + n) % n, mx = v.x + v.w / 2 - 700, my = v.y + v.h / 2 - 500;
-      if (state.area === 'forest') for (const f of this.flies) {
+      if (state.area === 'forest' || state.area === 'wilds') for (const f of this.flies) {
         const x = wrap(f.x, mx, 1400), y = wrap(f.y, my, 1000);
         if (calm) f.s.setPosition(x, y); else f.s.setPosition(x + Math.sin(now / 2300 + f.p) * 34, y + Math.cos(now / 1700 + f.p * 2) * 22).setAlpha(.45 + Math.sin(now / 420 + f.p) * .45);
       }
@@ -491,7 +536,7 @@
     state.playing = true;
     Sound.start();
     $('intro').hidden = true; $('hud').hidden = false; $('build').hidden = false; $('zoom').hidden = false; $('tools').hidden = false;
-    if (state.news) { scene().builder.say(state.news === 1 ? 'Nyt: Nu bliver du sulten, tørstig og træt, og du kan fryse. Hold øje med de nye bjælker' : state.news === 2 ? 'Nyt: Nu kan du fryse og blive syg. Bjælken med flammen er din varme' : state.news === 3 ? 'Nyt: Væsnerne er blevet meget stærkere, og de har hver deres vaner. Pas på din mad, når goblinger er tæt på' : 'Nyt: Lejrene er ikke altid dine fjender mere. Gå hen til en, der ikke er vred, og tryk for at tale', 9000); state.news = 0; }
+    if (state.news) { scene().builder.say(state.news === 1 ? 'Nyt: Nu bliver du sulten, tørstig og træt, og du kan fryse. Hold øje med de nye bjælker' : state.news === 2 ? 'Nyt: Nu kan du fryse og blive syg. Bjælken med flammen er din varme' : state.news === 3 ? 'Nyt: Væsnerne er blevet meget stærkere, og de har hver deres vaner. Pas på din mad, når goblinger er tæt på' : state.news === 4 ? 'Nyt: Lejrene er ikke altid dine fjender mere. Gå hen til en, der ikke er vred, og tryk for at tale' : 'Nyt: Mennesker er flyttet ind i Hjemskoven, og de er dine venner. Goblinger, orker og trolde bor nu i Vildskoven bag porten mod øst', 11000); state.news = 0; }
     else if (!state.tools.axe && !state.tools.sledge) scene().builder.say('Smadr et træ og en sten med magi, og lav så en økse', 7000);
     if (matchMedia('(pointer:coarse)').matches) Controls.showTouch();
     document.activeElement?.blur();
@@ -504,11 +549,11 @@
   const scene = () => phaser?.scene.scenes[0];
   const read = () => ({
     x: Math.round(state.x), y: Math.round(state.y), bag: { ...state.bag }, mana: Math.floor(state.mana), tools: { ...state.tools }, tool: state.tool, known: { ...state.known }, ...scene().night.save(),
-    mode: state.mode, ...scene().needs.save(), ...scene().life.save(), ...scene().folk.save(), ...areas(),
+    mode: state.mode, ...scene().needs.save(), ...scene().life.save(), ...scene().folk.save(), ...scene().colony.save(), ...areas(),
   });
   const areas = () => {
-    const all = { ...state.areas, [state.area]: scene().pack() }, tidy = a => ({ chests: a?.chests || {}, built: a?.built || {}, loose: a?.loose || [], gone: a?.gone || [] });
-    return { ...tidy(all.forest), area: state.area, areas: { cave: tidy(all.cave), frost: tidy(all.frost) } };
+    const all = { ...state.areas, [state.area]: scene().pack() }, tidy = a => ({ chests: a?.chests || {}, built: a?.built || {}, loose: a?.loose || [], gone: a?.gone || [], ...(a?.mined && { mined: a.mined }) });
+    return { ...tidy(all.forest), area: state.area, areas: Object.fromEntries(Object.keys(World.AREAS).filter(k => k !== 'forest').map(k => [k, all[k] ? tidy(all[k]) : undefined])) };
   };
   const icon = k => art[k].toDataURL();
   const boot = hot => {

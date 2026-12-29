@@ -2,7 +2,7 @@
 <html lang="da">
 <head>
 <meta charset="utf-8">
-<title>Den magiske skov</title>
+<title>MaGi</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <link rel="stylesheet" href="fonts.css">
 <link rel="manifest" href="manifest.webmanifest">
@@ -75,11 +75,12 @@
   <div>
     <h2 id="tname"></h2>
     <div id="tbar"><i></i><span id="tmood"></span></div>
+    <p id="tstate"></p>
     <p id="tsay" role="status"></p>
     <h3>Byt</h3><div id="deals"></div>
     <h3>Giv en gave</h3><div id="gifts" class="slots"></div>
-    <button id="bye">Farvel</button>
-    <button id="war">Angrib dem</button>
+    <h3 id="help"></h3><div id="helps" class="slots"></div>
+    <div id="tend"><button id="stay">Sov her</button><button id="war">Angrib dem</button><button id="bye">Farvel</button></div>
   </div>
 </section>
 
@@ -88,7 +89,7 @@
 </section>
 
 <main id="intro">
-  <h1>Den magiske skov</h1>
+  <h1>MaGi</h1>
   <p class="keys">Gå med WASD eller piletasterne. Skift værktøj og magi med 1 til 7, og brug det med mellemrum. Tryk B for at bygge, F for at spise, H for at tage en urt, og K for at sy en kappe. Rul med musen, eller tryk + og −, for at se mere eller mindre af verdenen.</p>
   <p class="taps">Træk med venstre tommel for at gå. Vælg værktøj eller magi, og brug det med den lyserøde knap. Tryk på Byg for at bygge, og på luppen for at se mere eller mindre.</p>
   <div id="old" hidden><p id="oldsay"></p><button id="oldyes">Ja, hent den</button><button id="oldno"></button></div>
@@ -109,6 +110,7 @@
 <script src="js/life.js"></script>
 <script src="js/needs.js"></script>
 <script src="js/folk.js"></script>
+<script src="js/colony.js"></script>
 <script src="js/build.js"></script>
 <script src="js/night.js"></script>
 <script src="js/tools.js"></script>

@@ -8,11 +8,13 @@ const FOLK = {
   rest: 3, chance: .4, party: 4, siege: 100, home: 650, // angreb på huset: dage imellem, chance pr. nat, hvor mange, sekunder, og hvor tæt på huset man skal være
 };
 const RACES = {
-  goblin: { name: 'Goblinlejren', one: 'Goblinen', many: 'Goblingerne', likes: { cooked: 6, meat: 4, berry: 1, red: 1, crystal: 12 },
+  human: { name: 'Bopladsen', village: 'Menneskelandsbyen', one: 'Mennesket', many: 'Menneskene', likes: { cooked: 6, herb: 6, pelt: 5, meat: 4, berry: 2, red: 1 },
+    deals: [{ give: { stone: 12 }, get: { cooked: 2 } }, { give: { pelt: 2 }, get: { cooked: 3 } }, { give: { cooked: 3 }, get: { herb: 2 } }, { give: { berry: 8 }, get: { wood: 8 } }] },
+  goblin: { name: 'Goblinlejren', village: 'Goblinlandsbyen', one: 'Goblinen', many: 'Goblingerne', likes: { cooked: 6, meat: 4, berry: 1, red: 1, crystal: 12 },
     deals: [{ give: { cooked: 1 }, get: { herb: 1 } }, { give: { berry: 6 }, get: { stone: 10 } }, { give: { cooked: 2 }, get: { blue: 1 }, friend: true }, { give: { wood: 20 }, get: { berry: 6 } }] },
-  orc: { name: 'Orklejren', one: 'Orken', many: 'Orkerne', likes: { cooked: 5, meat: 5, pelt: 4, crystal: 8 },
+  orc: { name: 'Orklejren', village: 'Orklandsbyen', one: 'Orken', many: 'Orkerne', likes: { cooked: 5, meat: 5, pelt: 4, crystal: 8 },
     deals: [{ give: { cooked: 2 }, get: { pelt: 3 } }, { give: { meat: 3 }, get: { stone: 15 } }, { give: { pelt: 4 }, get: { crystal: 1 }, friend: true }, { give: { crystal: 1 }, get: { cooked: 5 } }] },
-  troll: { name: 'Troldelejren', one: 'Trolden', many: 'Troldene', likes: { cooked: 3, meat: 3, red: 2, berry: 1 },
+  troll: { name: 'Troldelejren', village: 'Troldelandsbyen', one: 'Trolden', many: 'Troldene', likes: { cooked: 3, meat: 3, red: 2, berry: 1 },
     deals: [{ give: { cooked: 3 }, get: { stone: 30 } }, { give: { red: 12 }, get: { crystal: 1 } }, { give: { cooked: 6 }, get: { crystal: 3 }, friend: true }] },
 };
 const WALLS = { door: 26, log: 40, brick: 120, lamp: 20 }; // hvad det, man har bygget, kan holde til. Senge, bål og kister lader de stå
@@ -21,8 +23,8 @@ class Folk {
   constructor(scene, state, say) {
     Object.assign(this, { scene, state, say, camps: {}, warn: {}, pass: {}, with: null });
     const $ = id => document.getElementById(id), box = this.box = $('talk');
-    this.ui = { name: $('tname'), mood: $('tmood'), bar: $('tbar'), text: $('tsay'), deals: $('deals'), gifts: $('gifts'), war: $('war'), bye: $('bye') };
-    this.ui.bye.onclick = () => this.leave(); this.ui.war.onclick = () => this.attack();
+    this.ui = { name: $('tname'), mood: $('tmood'), bar: $('tbar'), text: $('tsay'), deals: $('deals'), gifts: $('gifts'), war: $('war'), state: $('tstate'), help: $('help'), helps: $('helps'), stay: $('stay'), bye: $('bye') };
+    this.ui.bye.onclick = () => this.leave(); this.ui.war.onclick = () => this.attack(); this.ui.stay.onclick = () => this.stay();
     box.onclick = e => { if (e.target === box) this.leave(); };
     addEventListener('keydown', e => { if (!box.hidden && !e.repeat && (e.code === 'Escape' || e.code === 'KeyE')) this.leave(); });
   }
@@ -33,7 +35,8 @@ class Folk {
   }
   save() { return { folk: Object.fromEntries(Object.entries(this.camps).map(([k, c]) => [k, { ...c, rep: Math.round(c.rep * 10) / 10 }])) }; }
 
-  id(f) { return f.camp === undefined ? null : this.state.area + ':' + f.camp; }
+  // Er de kommet fra et andet område for at angribe, står området allerede i navnet på lejren.
+  id(f) { return f.camp === undefined ? null : typeof f.camp === 'string' ? f.camp : this.state.area + ':' + f.camp; }
   of(id) { return this.camps[id] ||= { rep: 0, day: 0, gifts: 0, trades: 0, raid: 0, met: false }; }
   // -1 fjende, 0 på vagt, 1 ven. Slim, flagermus, isånder og golemmen kan man ikke tale med.
   mood(f) {
@@ -42,18 +45,19 @@ class Folk {
     return r <= FOLK.enemy ? -1 : r >= FOLK.friend ? 1 : 0;
   }
   // Den, man må sigte på: dem, der vil en noget ondt, og tyve på flugt.
-  fair(f) { return this.hostile(f) || f.hunts || !!(f.flee && f.sack); }
-  hostile(f) { return f.angry > 0 || !!f.siege || this.mood(f) < 0; }
+  fair(f) { return !f.young && (this.hostile(f) || f.hunts || !!(f.flee && f.sack)); }
+  hostile(f) { return !f.young && (f.angry > 0 || !!f.siege || this.mood(f) < 0); }
   change(id, n) {
     const c = this.of(id), was = c.rep; c.rep = Math.max(-100, Math.min(100, was + n));
     const side = r => r <= FOLK.enemy ? -1 : r >= FOLK.friend ? 1 : 0;
     if (side(was) !== side(c.rep)) {
-      const kind = this.kindOf(id); if (kind) this.say(side(c.rep) > 0 ? `${RACES[kind].name} er nu venner med dig` : side(c.rep) < 0 ? `${RACES[kind].name} er nu fjender med dig` : `${RACES[kind].name} er på vagt, men angriber dig ikke`, 5000);
+      const kind = this.kindOf(id); if (kind) this.say(side(c.rep) > 0 ? `${this.title(id)} er nu venner med dig` : side(c.rep) < 0 ? `${this.title(id)} er nu fjender med dig` : `${this.title(id)} er på vagt, men angriber dig ikke`, 5000);
       if (side(c.rep) > 0) Sound.play('learn');
     }
     Save.touch();
   }
-  kindOf(id) { const [a, i] = id.split(':'); return World.AREAS[a]?.camps?.[i]?.[0] || World.AREAS[a]?.camps?.[i]?.kind; }
+  kindOf(id) { return World.camp(id)?.kind; }
+  title(id) { const r = RACES[this.kindOf(id)]; return this.scene.colony.village(id) ? r.village : r.name; }
 
   // Man har slået på en af dem. Slægtninge i nærheden hører om det, og deres rivaler synes om det.
   struck(f, dead) {
@@ -63,7 +67,7 @@ class Folk {
     f.told = 4; this.change(id, (dead ? FOLK.kill : FOLK.hit) * (thief ? .25 : 1));
     if (!dead || thief) return;
     World.here.camps.forEach((c, i) => {
-      if (i === f.camp || Math.hypot(c.x - f.home.x, c.y - f.home.y) > 950) return;
+      if (i === f.camp || Math.hypot(c.x - f.home.x, c.y - f.home.y) > 1200) return;
       if (c.kind === f.kind) this.change(this.state.area + ':' + i, FOLK.kin); else if (FOES[f.kind].rival.includes(c.kind)) this.change(this.state.area + ':' + i, FOLK.rivals);
     });
   }
@@ -88,7 +92,7 @@ class Folk {
   // Den, man kan tale med lige nu.
   close() {
     let best = null, d = 36;
-    for (const f of this.scene.night.foes) if (RACES[f.kind] && f.camp !== undefined && !f.asleep && !f.siege && !f.flee && !(f.angry > 0) && !(f.hunts && this.mood(f) < 0)) { const m = Math.hypot(f.x - this.state.x, f.y - this.state.y) - (f.reach || 0) / 2; if (m < d) { d = m; best = f; } }
+    for (const f of this.scene.night.foes) if (RACES[f.kind] && f.camp !== undefined && !f.asleep && !f.young && !f.siege && !f.flee && !(f.angry > 0) && !(f.hunts && this.mood(f) < 0)) { const m = Math.hypot(f.x - this.state.x, f.y - this.state.y) - (f.reach || 0) / 2; if (m < d) { d = m; best = f; } }
     return best;
   }
   today(id) { const c = this.of(id); if (c.day !== this.state.day) { c.day = this.state.day; c.gifts = 0; c.trades = 0; } return c; }
@@ -107,16 +111,19 @@ class Folk {
   }
   row(what, f) { const s = document.createElement('span'); for (const [k, n] of Object.entries(what)) { const img = new Image(); img.src = this.scene.icon('item_' + k); img.alt = this.scene.items[k]; s.append(String(n), img); } if (f) s.append(f); return s; }
   draw() {
-    const { ui, state } = this, { f, id } = this.with, c = this.today(id), r = RACES[f.kind], mood = this.mood(f), limit = mood > 0 ? FOLK.most : FOLK.trades;
-    ui.name.textContent = r.name; ui.mood.textContent = mood < 0 ? 'Fjender' : mood > 0 ? 'Venner' : 'På vagt';
+    const { ui, state } = this, { f, id } = this.with, c = this.today(id), r = RACES[f.kind], mood = this.mood(f), colony = this.scene.colony, limit = (mood > 0 ? FOLK.most : FOLK.trades) + (colony.village(id) ? 2 : 0);
+    ui.name.textContent = this.title(id); ui.mood.textContent = mood < 0 ? 'Fjender' : mood > 0 ? 'Venner' : 'På vagt';
     ui.bar.firstElementChild.style.width = (c.rep + 100) / 2 + '%'; ui.bar.dataset.mood = mood; ui.war.hidden = mood > 0;
     const button = (inside, label, able, go) => { const b = document.createElement('button'); b.append(inside); b.setAttribute('aria-label', label); b.title = label; b.disabled = !able; b.onclick = go; return b; };
+    this.about(id, mood, button);
     const tell = o => Object.entries(o).map(([k, n]) => `${n} ${this.scene.items[k].toLowerCase()}`).join(' og ');
     if (mood < 0) ui.deals.textContent = 'De vil ikke bytte med en fjende';
     else if (c.trades >= limit) ui.deals.textContent = 'De har ikke mere at bytte med i dag';
     else ui.deals.replaceChildren(...r.deals.filter(d => !d.friend || mood > 0).map(d => {
       const s = document.createElement('span'); s.className = 'deal'; const word = t => { const i = document.createElement('i'); i.textContent = t; return i; }, to = word('for'); s.append(word('Få'), this.row(d.get), to, this.row(d.give));
-      return button(s, `Få ${tell(d.get)} for ${tell(d.give)}`, Object.entries(d.give).every(([k, n]) => state.bag[k] >= n), () => {
+      const spare = colony.can(id, d.get); if (!spare) s.append(word('de mangler selv'));
+      return button(s, `Få ${tell(d.get)} for ${tell(d.give)}${spare ? '' : ', men de mangler selv'}`, spare && Object.entries(d.give).every(([k, n]) => state.bag[k] >= n), () => {
+        colony.take(id, d.get); colony.gave(id, d.give);
         for (const [k, n] of Object.entries(d.give)) state.bag[k] -= n;
         for (const [k, n] of Object.entries(d.get)) { this.scene.needs.mix(state.bag, state.age, k, n, 0); state.bag[k] += n; }
         c.trades++; this.change(id, FOLK.trade); Sound.play('craft'); this.words(`${r.one} er tilfreds med handlen`); this.after();
@@ -127,9 +134,31 @@ class Folk {
     else if (!have.length) ui.gifts.textContent = `De vil gerne have ${Object.keys(r.likes).slice(0, 3).map(k => this.scene.items[k].toLowerCase()).join(', ')}`;
     else ui.gifts.replaceChildren(...have.map(k => button(this.row({ [k]: state.bag[k] }), `Giv 1 ${this.scene.items[k].toLowerCase()}`, true, () => {
       const bad = this.scene.needs.stale(k), n = bad ? 0 : Math.min(r.likes[k], FOLK.gifts - c.gifts);
-      state.bag[k]--; c.gifts += bad ? 1 : r.likes[k]; this.change(id, n); Sound.play(bad ? 'no' : 'pick');
+      state.bag[k]--; if (!bad) colony.gave(id, { [k]: 1 }); c.gifts += bad ? 1 : r.likes[k]; this.change(id, n); Sound.play(bad ? 'no' : 'pick');
       this.words(bad ? `${r.one} rynker på næsen. Det var gammelt` : r.likes[k] >= 5 ? `${r.one} er meget glad for gaven` : `${r.one} tager imod gaven`); this.after();
     })));
+  }
+  // Hvordan det går i kolonien. Venner kan man hjælpe med at bygge, og man kan sove hos dem.
+  about(id, mood, button) {
+    const { ui, state } = this, { colony } = this.scene, c = colony.camps[id], need = COLONY.hut; if (!c) return;
+    const who = colony.who(id), n = who.filter(w => !w.young).length + c.away, young = who.length + c.away - n;
+    ui.state.textContent = `${n} voksne${young ? ` og ${young} ${young > 1 ? 'unger' : 'unge'}` : ''} · ${c.huts} ${c.huts === 1 ? 'hytte' : 'hytter'} · Mad ${Math.floor(c.food)} · Træ ${Math.floor(c.wood)} · Sten ${Math.floor(c.stone)}${c.hunger ? ' · De sulter' : ''}`;
+    ui.stay.hidden = mood <= 0; ui.help.hidden = ui.helps.hidden = mood <= 0;
+    if (mood <= 0) return;
+    if (c.huts >= COLONY.huts) { ui.help.textContent = 'Hjælp dem'; ui.helps.textContent = 'De har alle de hytter, der er plads til'; return; }
+    const left = { wood: Math.max(0, Math.ceil(need.wood - c.wood)), stone: Math.max(0, Math.ceil(need.stone - c.stone)) };
+    ui.help.textContent = `Næste hytte mangler ${left.wood ? left.wood + ' træ' : ''}${left.wood && left.stone ? ' og ' : ''}${left.stone ? left.stone + ' sten' : ''}`;
+    ui.helps.replaceChildren(...['wood', 'stone'].filter(k => left[k]).map(k => { const give = Math.min(left[k], Math.max(1, state.bag[k])); return button(this.row({ [k]: give }), `Giv ${give} ${this.scene.items[k].toLowerCase()} til næste hytte`, state.bag[k] > 0, () => {
+      state.bag[k] -= give; colony.gave(id, { [k]: give }); this.change(id, give / 10); Sound.play('craft');
+      const up = colony.build(id); if (up) { this.change(id, 5); colony.raise(); }
+      this.words(up ? (c.huts === COLONY.village ? `Hytten er færdig, og nu er her en landsby. ${RACES[c.kind].many} jubler` : `Hytten er færdig. ${RACES[c.kind].many} takker dig`) : `${RACES[c.kind].many} lægger det til den næste hytte`); this.after();
+    }); }));
+  }
+  stay() {
+    const { needs, night } = this.scene, { state } = this, who = RACES[this.with.f.kind].many.toLowerCase();
+    if (night.nearest(220)) return this.words('Der er fjender for tæt på til at sove');
+    if (state.time < .55 && state.rest > 85) return this.words('Du er ikke træt endnu');
+    this.leave(); needs.sleep(who);
   }
   after() { this.scene.belt.changed(); this.draw(); (this.box.contains(document.activeElement) ? document.activeElement : this.ui.bye).focus(); Save.touch(); }
 
@@ -143,14 +172,18 @@ class Folk {
   plot(luck = Math.random()) {
     const { state, scene } = this, home = this.house();
     if (!home || luck > FOLK.chance) return null;
-    const able = World.here.camps.map((c, i) => ({ c, i, id: state.area + ':' + i })).filter(({ c, i, id }) => c.kind !== 'troll' && (this.camps[id]?.rep ?? 0) <= FOLK.raid && state.day - (this.camps[id].raid || -9) >= FOLK.rest && scene.night.foes.filter(f => f.camp === i).length > 1);
+    const able = World.here.camps.map((c, i) => ({ c, i, id: state.area + ':' + i })).filter(({ c, i, id }) => c.kind !== 'troll' && c.kind !== 'human' && (this.camps[id]?.rep ?? 0) <= FOLK.raid && state.day - (this.camps[id].raid || -9) >= FOLK.rest && scene.night.foes.filter(f => f.camp === i).length > 1);
+    // Bor fjenderne i naboområdet, kommer de gennem porten derfra.
+    const from = World.here.raids, g = World.here.gates.find(g => g.to === from);
+    if (g) World.areas[from].camps.forEach((c, i) => { const id = from + ':' + i, r = this.camps[id]; if (r && c.kind !== 'troll' && c.kind !== 'human' && r.rep <= FOLK.raid && state.day - (r.raid || -9) >= FOLK.rest && scene.colony.adults(id).length > 1) able.push({ c: { kind: c.kind, x: g.x, y: g.y }, i: id, id, away: true }); });
     if (!able.length) return null;
     return { home, ...able.sort((a, b) => this.camps[a.id].rep - this.camps[b.id].rep)[0] };
   }
   // De kommer gående fra deres egen lejr og er først til at se, når de er ved huset.
   raid(p) {
     const { scene, state } = this, night = scene.night, a = Math.atan2(p.c.y - p.home.y, p.c.x - p.home.x), far = Math.min(430, Math.hypot(p.c.x - p.home.x, p.c.y - p.home.y));
-    const band = night.foes.filter(f => f.camp === p.i).slice(0, FOLK.party);
+    if (p.away) for (const { j } of scene.colony.adults(p.id).slice(0, FOLK.party)) night.spawn(p.c.kind, p.c.x, p.c.y + 30, { id: `${p.id}.${j}`, camp: p.id, x: p.c.x, y: p.c.y + 24 });
+    const band = night.foes.filter(f => f.camp === p.i && !f.young).slice(0, FOLK.party);
     // Goblinger går efter kisten, orker efter huset og den, der bor der.
     const chest = [...scene.builder.top.values()].filter(b => b.k === 'chest').map(b => ({ x: b.tx * T + 8, y: b.ty * T + 12 })).sort((a, b) => Math.hypot(a.x - p.home.x, a.y - p.home.y) - Math.hypot(b.x - p.home.x, b.y - p.home.y))[0];
     const goal = p.c.kind === 'goblin' && chest && Math.hypot(chest.x - p.home.x, chest.y - p.home.y) < 300 ? chest : p.home;
