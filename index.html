@@ -20,8 +20,7 @@
   </div>
   <p id="note" role="status"></p>
   <div id="clock"></div>
-  <button id="sound"></button>
-  <button id="full" aria-label="Fuld skærm"><svg viewBox="0 0 16 16" width="24" height="24" shape-rendering="crispEdges"><path fill="currentColor" d="M1 1h5v2H3v3H1zM10 1h5v5h-2V3h-3zM1 10h2v3h3v2H1zM13 10h2v5h-5v-2h3z"/></svg></button>
+  <button id="menu" aria-label="Menu" title="Menu (Esc)"><svg viewBox="0 0 16 16" width="24" height="24" shape-rendering="crispEdges"><path fill="currentColor" d="M2 3h12v2H2zM2 7h12v2H2zM2 11h12v2H2z"/></svg></button>
 </div>
 
 <div id="tools" aria-label="Værktøj" hidden></div>
@@ -40,10 +39,27 @@
   <button id="act" aria-label="Brug værktøj"></button>
 </div>
 
+<section id="pause" role="dialog" aria-modal="true" aria-label="Menu" hidden>
+  <div id="pmain">
+    <h2>Menu</h2>
+    <button id="resume">Fortsæt</button>
+    <button id="sound"></button>
+    <button id="full"><svg viewBox="0 0 16 16" width="24" height="24" shape-rendering="crispEdges"><path fill="currentColor" d="M1 1h5v2H3v3H1zM10 1h5v5h-2V3h-3zM1 10h2v3h3v2H1zM13 10h2v5h-5v-2h3z"/></svg><span>Fuld skærm</span></button>
+    <button id="again">Begynd forfra</button>
+  </div>
+  <div id="psure" hidden>
+    <h2>Begynd forfra?</h2>
+    <p id="suresay"></p>
+    <button id="sureno">Nej, behold min verden</button>
+    <button id="sureyes">Ja, slet den, og begynd forfra</button>
+  </div>
+</section>
+
 <main id="intro">
   <h1>Den magiske skov</h1>
   <p class="keys">Gå med WASD eller piletasterne. Skift værktøj og magi med 1 til 6, og brug det med mellemrum. Tryk B for at bygge, og spis svampe med Q og R. Rul med musen, eller tryk + og −, for at se mere eller mindre af verdenen.</p>
   <p class="taps">Træk med venstre tommel for at gå. Vælg værktøj eller magi, og brug det med den lyserøde knap. Tryk på Byg for at bygge, og på luppen for at se mere eller mindre.</p>
+  <div id="old" hidden><p id="oldsay"></p><button id="oldyes">Ja, hent den</button><button id="oldno"></button></div>
   <button id="start" disabled>Indlæser…</button>
 </main>
 

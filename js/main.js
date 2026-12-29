@@ -192,7 +192,10 @@
       this.enter(id, x, y);
     }
     // Går man ind mellem søjlerne, kommer man ud af porten i det andet område.
-    useGate() {
+    useGate(still) {
+      // Holder man stadig samme retning, når man er kommet igennem, må man ikke ryge direkte tilbage.
+      if (this.arrived && !still) return;
+      this.arrived = false;
       if (this.leaving || !state.playing || this.night.fainting) return;
       const g = this.gates.find(g => Math.abs(g.x - state.x) < 10 && Math.abs(g.y - 2 - state.y) < 6);
       if (!g) return;
@@ -203,7 +206,7 @@
       this.time.delayedCall(330, () => {
         const back = World.AREAS[g.to].gates.find(o => o.to === from);
         this.travel(g.to, back.x, back.y + 20);
-        this.face = 'down'; this.look = { x: 0, y: 1 }; this.leaving = false;
+        this.face = 'down'; this.look = { x: 0, y: 1 }; this.leaving = false; this.arrived = true;
         cam.fadeIn(400); this.builder.say(World.here.name, 3000); Save.touch();
       });
     }
@@ -399,7 +402,7 @@
       this.builder.update(this.look, c.act);
       this.night.update(dt, now);
       this.life.update(dt, now);
-      this.useGate();
+      this.useGate(!c.x && !c.y);
       if (!calm) for (const g of this.gates) g.glow.setAlpha(.6 + Math.sin(now / 500) * .25);
       if (!building && c.act && now > this.nextSwing) {
         if (this.harvests(t)) this.turn(t.x - state.x, t.y - state.y);
@@ -477,9 +480,9 @@
     }).join('');
     for (const k of ['blue', 'red']) { const b = $('bag').querySelector(`[data-k=${k}] button`); b.onclick = () => { scene().night.eat(k); b.blur(); }; }
     addEventListener('keydown', e => { if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && scene()?.night) { if (e.code === 'KeyQ') scene().night.eat('blue'); if (e.code === 'KeyR') scene().night.eat('red'); } });
-    const speaker = () => { $('sound').innerHTML = `<img alt="" src="${icon(Sound.on ? 'soundOn' : 'soundOff')}">`; $('sound').setAttribute('aria-label', Sound.on ? 'Slå lyden fra' : 'Slå lyden til'); };
+    const speaker = () => { $('sound').innerHTML = `<img alt="" src="${icon(Sound.on ? 'soundOn' : 'soundOff')}"><span>${Sound.on ? 'Slå lyden fra' : 'Slå lyden til'}</span>`; };
     speaker();
-    $('sound').onclick = () => { Sound.toggle(); speaker(); $('sound').blur(); };
+    $('sound').onclick = () => { Sound.toggle(); speaker(); };
     // Tættere på eller længere væk: knap, + og −, eller musehjulet.
     const setZoom = (dir, round) => {
       const cam = scene()?.cameras.main; if (!cam || !state.playing) return;
@@ -493,6 +496,20 @@
     let wheel = 0;
     $('game').addEventListener('wheel', e => { e.preventDefault(); if (e.timeStamp - wheel < 180 || Math.abs(e.deltaY) < 4) return; wheel = e.timeStamp; setZoom(e.deltaY < 0 ? 1 : -1); }, { passive: false });
     addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && state.playing) $('sound').click(); });
+    // Menuen sætter spillet på pause.
+    const menu = open => {
+      if (open ? !state.playing || scene().leaving || scene().night.fainting : $('pause').hidden) return;
+      state.playing = !open; $('pause').hidden = !open; $('pmain').hidden = false; $('psure').hidden = true;
+      if (open) $('resume').focus(); else document.activeElement?.blur();
+    };
+    $('menu').onclick = () => menu(true); $('resume').onclick = () => menu(false);
+    addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat && !scene()?.builder?.on) menu($('pause').hidden); });
+    $('again').onclick = () => {
+      $('suresay').textContent = `Din verden på denne enhed (dag ${state.day}) bliver slettet med alt, du har bygget og samlet. Den kan ikke hentes igen.`;
+      $('pmain').hidden = true; $('psure').hidden = false; $('sureno').focus();
+    };
+    $('sureno').onclick = () => { $('psure').hidden = true; $('pmain').hidden = false; $('resume').focus(); };
+    $('sureyes').onclick = () => { scene().restore(null); Save.touch(); menu(false); play(); };
     $('clock').innerHTML = `<img alt="Dag" src="${icon('sun')}"><img alt="Nat" src="${icon('moon')}" hidden><span></span>`;
     $('act').innerHTML = `<img alt="" src="${icon('wand')}" style="object-fit:contain">`;
     $('build').innerHTML = `<img alt="" src="${icon('house')}"><span>Byg</span>`;
@@ -507,6 +524,14 @@
     $('start').textContent = 'Henter din verden…';
     Save.start({
       read, note: text => { $('note').textContent = text; },
+      // Der ligger en verden fra dengang, den fulgte med mellem enheder. Den hører kun til ét sted.
+      ask: (old, mine) => new Promise(done => {
+        $('oldsay').textContent = `Du har en verden fra før (dag ${+old.day || 1}). Skal den bo på denne enhed?`;
+        $('oldno').textContent = mine ? `Nej, behold den her (dag ${+mine.day || 1})` : 'Nej, begynd forfra her';
+        $('old').hidden = false; $('start').hidden = true;
+        const pick = yes => { $('old').hidden = true; $('start').hidden = false; done(yes); };
+        $('oldyes').onclick = () => pick(true); $('oldno').onclick = () => pick(false);
+      }),
       apply: data => {
         // Fra trin 1 lå tasken kun i den åbne side. Den må gerne komme med over.
         if (!data && hot?.bag) data = { x: hot.x, y: hot.y, bag: hot.bag };
