@@ -55,6 +55,7 @@ const Sound = (() => {
     hurt: () => { tone(230, 90, .22, .2, 'sawtooth'); },
     faint: () => tune([392, 330, 262, 196], .2, .12),
     eat: () => { hiss(1500, .05, .25); hiss(1300, .05, .25, 'bandpass', .12); tone(500, 750, .15, .07, 'sine', .22); },
+    talk: () => { tone(180, 230, .1, .14, 'square'); tone(210, 160, .12, .14, 'square', .13); },
     steal: () => tune([660, 880, 740, 990], .06),
     yelp: () => { tone(500, 980, .16, .16, 'square'); tone(900, 520, .2, .12, 'square', .17); },
     horn: () => { tone(146, 150, .5, .22, 'sawtooth'); tone(196, 196, .7, .2, 'sawtooth', .4); },

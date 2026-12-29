@@ -1,0 +1,193 @@
+// Lejrene husker, hvad man gør. Hver lejr har et tal fra -100 (fjende) til 100 (ven), og det styrer, hvordan de opfører sig.
+const FOLK = {
+  enemy: -30, friend: 40, raid: -50,                 // under enemy angriber de, over friend er man ven, under raid kan de angribe huset
+  hit: -12, kill: -30, kin: -6, rivals: 5, trespass: -5, attack: -45, trade: 3, stolen: 1,
+  calm: 3,                                           // så meget vrede glemmer de for hvert døgn
+  patience: 6, guest: 45, near: 78,                  // sekunder, før de mister tålmodigheden, og hvor tæt på lejren man skal være
+  gifts: 24, trades: 2, most: 5,                     // højst pr. døgn: hvor glade gaver gør dem, bytter for en fremmed og for en ven
+  rest: 3, chance: .4, party: 4, siege: 100, home: 650, // angreb på huset: dage imellem, chance pr. nat, hvor mange, sekunder, og hvor tæt på huset man skal være
+};
+const RACES = {
+  goblin: { name: 'Goblinlejren', one: 'Goblinen', many: 'Goblingerne', likes: { cooked: 6, meat: 4, berry: 1, red: 1, crystal: 12 },
+    deals: [{ give: { cooked: 1 }, get: { herb: 1 } }, { give: { berry: 6 }, get: { stone: 10 } }, { give: { cooked: 2 }, get: { blue: 1 }, friend: true }, { give: { wood: 20 }, get: { berry: 6 } }] },
+  orc: { name: 'Orklejren', one: 'Orken', many: 'Orkerne', likes: { cooked: 5, meat: 5, pelt: 4, crystal: 8 },
+    deals: [{ give: { cooked: 2 }, get: { pelt: 3 } }, { give: { meat: 3 }, get: { stone: 15 } }, { give: { pelt: 4 }, get: { crystal: 1 }, friend: true }, { give: { crystal: 1 }, get: { cooked: 5 } }] },
+  troll: { name: 'Troldelejren', one: 'Trolden', many: 'Troldene', likes: { cooked: 3, meat: 3, red: 2, berry: 1 },
+    deals: [{ give: { cooked: 3 }, get: { stone: 30 } }, { give: { red: 12 }, get: { crystal: 1 } }, { give: { cooked: 6 }, get: { crystal: 3 }, friend: true }] },
+};
+const WALLS = { door: 26, log: 40, brick: 120, lamp: 20 }; // hvad det, man har bygget, kan holde til. Senge, bål og kister lader de stå
+
+class Folk {
+  constructor(scene, state, say) {
+    Object.assign(this, { scene, state, say, camps: {}, warn: {}, pass: {}, with: null });
+    const $ = id => document.getElementById(id), box = this.box = $('talk');
+    this.ui = { name: $('tname'), mood: $('tmood'), bar: $('tbar'), text: $('tsay'), deals: $('deals'), gifts: $('gifts'), war: $('war'), bye: $('bye') };
+    this.ui.bye.onclick = () => this.leave(); this.ui.war.onclick = () => this.attack();
+    box.onclick = e => { if (e.target === box) this.leave(); };
+    addEventListener('keydown', e => { if (!box.hidden && !e.repeat && (e.code === 'Escape' || e.code === 'KeyE')) this.leave(); });
+  }
+  load(data) {
+    this.camps = {}; this.warn = {}; this.pass = {}; if (this.box && !this.box.hidden) { this.box.hidden = true; this.with = null; }
+    const n = (v, lo, hi) => Math.max(lo, Math.min(hi, +v || 0));
+    for (const [id, c] of Object.entries(data?.folk || {})) if (/^[a-z]+:\d+$/.test(id) && c) this.camps[id] = { rep: n(c.rep, -100, 100), day: n(c.day, 0, 1e6), gifts: n(c.gifts, 0, 99), trades: n(c.trades, 0, 99), raid: n(c.raid, 0, 1e6), met: !!c.met };
+  }
+  save() { return { folk: Object.fromEntries(Object.entries(this.camps).map(([k, c]) => [k, { ...c, rep: Math.round(c.rep * 10) / 10 }])) }; }
+
+  id(f) { return f.camp === undefined ? null : this.state.area + ':' + f.camp; }
+  of(id) { return this.camps[id] ||= { rep: 0, day: 0, gifts: 0, trades: 0, raid: 0, met: false }; }
+  // -1 fjende, 0 på vagt, 1 ven. Slim, flagermus, isånder og golemmen kan man ikke tale med.
+  mood(f) {
+    if (!RACES[f.kind] || f.camp === undefined) return -1;
+    const r = this.camps[this.id(f)]?.rep ?? 0;
+    return r <= FOLK.enemy ? -1 : r >= FOLK.friend ? 1 : 0;
+  }
+  // Den, man må sigte på: dem, der vil en noget ondt, og tyve på flugt.
+  fair(f) { return this.hostile(f) || f.hunts || !!(f.flee && f.sack); }
+  hostile(f) { return f.angry > 0 || !!f.siege || this.mood(f) < 0; }
+  change(id, n) {
+    const c = this.of(id), was = c.rep; c.rep = Math.max(-100, Math.min(100, was + n));
+    const side = r => r <= FOLK.enemy ? -1 : r >= FOLK.friend ? 1 : 0;
+    if (side(was) !== side(c.rep)) {
+      const kind = this.kindOf(id); if (kind) this.say(side(c.rep) > 0 ? `${RACES[kind].name} er nu venner med dig` : side(c.rep) < 0 ? `${RACES[kind].name} er nu fjender med dig` : `${RACES[kind].name} er på vagt, men angriber dig ikke`, 5000);
+      if (side(c.rep) > 0) Sound.play('learn');
+    }
+    Save.touch();
+  }
+  kindOf(id) { const [a, i] = id.split(':'); return World.AREAS[a]?.camps?.[i]?.[0] || World.AREAS[a]?.camps?.[i]?.kind; }
+
+  // Man har slået på en af dem. Slægtninge i nærheden hører om det, og deres rivaler synes om det.
+  struck(f, dead) {
+    const id = this.id(f); if (!id || !RACES[f.kind]) return;
+    if (!dead && f.told > 0) return;
+    const thief = f.flee && f.sack; // en tyv på flugt må man gerne slå på
+    f.told = 4; this.change(id, (dead ? FOLK.kill : FOLK.hit) * (thief ? .25 : 1));
+    if (!dead || thief) return;
+    World.here.camps.forEach((c, i) => {
+      if (i === f.camp || Math.hypot(c.x - f.home.x, c.y - f.home.y) > 950) return;
+      if (c.kind === f.kind) this.change(this.state.area + ':' + i, FOLK.kin); else if (FOES[f.kind].rival.includes(c.kind)) this.change(this.state.area + ':' + i, FOLK.rivals);
+    });
+  }
+  // Et nyt døgn: vreden lægger sig langsomt.
+  dawn() { for (const c of Object.values(this.camps)) if (c.rep < 0) c.rep = Math.min(0, c.rep + FOLK.calm); }
+
+  // Går man ind i en lejr, der er på vagt, bliver man advaret først.
+  watch(dt) {
+    const { state, scene } = this;
+    for (const k of Object.keys(this.pass)) this.pass[k] = Math.max(0, this.pass[k] - dt);
+    World.here.camps.forEach((c, i) => {
+      const id = state.area + ':' + i, m = Math.hypot(c.x - state.x, c.y + 10 - state.y), left = this.warn[id] || 0;
+      if (m > FOLK.near || this.pass[id] > 0) { if (left) this.warn[id] = Math.max(0, left - dt); return; }
+      const folk = scene.night.foes.filter(f => f.camp === i && !f.asleep && Math.hypot(f.x - state.x, f.y - state.y) < 150);
+      if (!folk.length || this.mood(folk[0]) !== 0 || folk.some(f => f.angry > 0)) return;
+      if (!left) { this.say(`${RACES[c.kind].many} knurrer ad dig. Tal med dem, eller gå din vej`, 3500); Sound.play('roar'); for (const f of folk) f.seen = 1; }
+      this.warn[id] = left + dt;
+      if (this.warn[id] > FOLK.patience) { this.warn[id] = 0; this.change(id, FOLK.trespass); for (const f of folk) f.angry = 12; this.say(`${RACES[c.kind].many} har mistet tålmodigheden`, 3000); }
+    });
+  }
+
+  // Den, man kan tale med lige nu.
+  close() {
+    let best = null, d = 36;
+    for (const f of this.scene.night.foes) if (RACES[f.kind] && f.camp !== undefined && !f.asleep && !f.siege && !f.flee && !(f.angry > 0) && !(f.hunts && this.mood(f) < 0)) { const m = Math.hypot(f.x - this.state.x, f.y - this.state.y) - (f.reach || 0) / 2; if (m < d) { d = m; best = f; } }
+    return best;
+  }
+  today(id) { const c = this.of(id); if (c.day !== this.state.day) { c.day = this.state.day; c.gifts = 0; c.trades = 0; } return c; }
+  open(f) {
+    const { state } = this, id = this.id(f), c = this.today(id), r = RACES[f.kind], mood = this.mood(f);
+    this.with = { f, id }; state.playing = false; this.box.hidden = false; this.pass[id] = FOLK.guest; this.warn[id] = 0; f.hunts = false;
+    this.words(mood < 0 ? `${r.one} ser vredt på dig. En gave kan måske hjælpe` : mood > 0 ? `${r.one} smiler, så alle tænderne kan ses` : c.met ? `${r.one} nikker kort` : `${r.one} snuser til dig og venter`);
+    c.met = true; Sound.play('talk'); this.draw(); this.ui.bye.focus(); Save.touch();
+  }
+  words(t) { this.ui.text.textContent = t; }
+  leave() { if (this.box.hidden) return; this.box.hidden = true; if (this.with) this.pass[this.with.id] = FOLK.guest / 2; this.with = null; this.state.playing = true; document.activeElement?.blur(); this.scene.belt.changed(); }
+  attack() {
+    const { f, id } = this.with; this.leave(); this.pass[id] = 0; this.change(id, FOLK.attack);
+    for (const o of this.scene.night.foes) if (o.camp === f.camp) o.angry = 14;
+    this.scene.night.shout(f);
+  }
+  row(what, f) { const s = document.createElement('span'); for (const [k, n] of Object.entries(what)) { const img = new Image(); img.src = this.scene.icon('item_' + k); img.alt = this.scene.items[k]; s.append(String(n), img); } if (f) s.append(f); return s; }
+  draw() {
+    const { ui, state } = this, { f, id } = this.with, c = this.today(id), r = RACES[f.kind], mood = this.mood(f), limit = mood > 0 ? FOLK.most : FOLK.trades;
+    ui.name.textContent = r.name; ui.mood.textContent = mood < 0 ? 'Fjender' : mood > 0 ? 'Venner' : 'På vagt';
+    ui.bar.firstElementChild.style.width = (c.rep + 100) / 2 + '%'; ui.bar.dataset.mood = mood; ui.war.hidden = mood > 0;
+    const button = (inside, label, able, go) => { const b = document.createElement('button'); b.append(inside); b.setAttribute('aria-label', label); b.title = label; b.disabled = !able; b.onclick = go; return b; };
+    const tell = o => Object.entries(o).map(([k, n]) => `${n} ${this.scene.items[k].toLowerCase()}`).join(' og ');
+    if (mood < 0) ui.deals.textContent = 'De vil ikke bytte med en fjende';
+    else if (c.trades >= limit) ui.deals.textContent = 'De har ikke mere at bytte med i dag';
+    else ui.deals.replaceChildren(...r.deals.filter(d => !d.friend || mood > 0).map(d => {
+      const s = document.createElement('span'); s.className = 'deal'; const word = t => { const i = document.createElement('i'); i.textContent = t; return i; }, to = word('for'); s.append(word('Få'), this.row(d.get), to, this.row(d.give));
+      return button(s, `Få ${tell(d.get)} for ${tell(d.give)}`, Object.entries(d.give).every(([k, n]) => state.bag[k] >= n), () => {
+        for (const [k, n] of Object.entries(d.give)) state.bag[k] -= n;
+        for (const [k, n] of Object.entries(d.get)) { this.scene.needs.mix(state.bag, state.age, k, n, 0); state.bag[k] += n; }
+        c.trades++; this.change(id, FOLK.trade); Sound.play('craft'); this.words(`${r.one} er tilfreds med handlen`); this.after();
+      });
+    }));
+    const have = Object.keys(r.likes).filter(k => state.bag[k] > 0);
+    if (c.gifts >= FOLK.gifts) ui.gifts.textContent = 'De har fået nok gaver i dag. Kom igen i morgen';
+    else if (!have.length) ui.gifts.textContent = `De vil gerne have ${Object.keys(r.likes).slice(0, 3).map(k => this.scene.items[k].toLowerCase()).join(', ')}`;
+    else ui.gifts.replaceChildren(...have.map(k => button(this.row({ [k]: state.bag[k] }), `Giv 1 ${this.scene.items[k].toLowerCase()}`, true, () => {
+      const bad = this.scene.needs.stale(k), n = bad ? 0 : Math.min(r.likes[k], FOLK.gifts - c.gifts);
+      state.bag[k]--; c.gifts += bad ? 1 : r.likes[k]; this.change(id, n); Sound.play(bad ? 'no' : 'pick');
+      this.words(bad ? `${r.one} rynker på næsen. Det var gammelt` : r.likes[k] >= 5 ? `${r.one} er meget glad for gaven` : `${r.one} tager imod gaven`); this.after();
+    })));
+  }
+  after() { this.scene.belt.changed(); this.draw(); (this.box.contains(document.activeElement) ? document.activeElement : this.ui.bye).focus(); Save.touch(); }
+
+  // Huset er der, hvor sengen, kisten eller bålet står.
+  house() {
+    const { state, scene } = this; let best = null, d = FOLK.home;
+    for (const b of scene.builder.top.values()) if (['bed', 'chest', 'hearth'].includes(b.k)) { const x = b.tx * T + 8, y = b.ty * T + 12, m = Math.hypot(x - state.x, y - state.y) - (b.k === 'bed' ? 60 : 0); if (m < d) { d = m; best = { x, y }; } }
+    return best;
+  }
+  // Er der nogen, der vil angribe huset i nat? Kun lejre, man er blevet rigtig uvenner med, og aldrig troldene.
+  plot(luck = Math.random()) {
+    const { state, scene } = this, home = this.house();
+    if (!home || luck > FOLK.chance) return null;
+    const able = World.here.camps.map((c, i) => ({ c, i, id: state.area + ':' + i })).filter(({ c, i, id }) => c.kind !== 'troll' && (this.camps[id]?.rep ?? 0) <= FOLK.raid && state.day - (this.camps[id].raid || -9) >= FOLK.rest && scene.night.foes.filter(f => f.camp === i).length > 1);
+    if (!able.length) return null;
+    return { home, ...able.sort((a, b) => this.camps[a.id].rep - this.camps[b.id].rep)[0] };
+  }
+  // De kommer gående fra deres egen lejr og er først til at se, når de er ved huset.
+  raid(p) {
+    const { scene, state } = this, night = scene.night, a = Math.atan2(p.c.y - p.home.y, p.c.x - p.home.x), far = Math.min(430, Math.hypot(p.c.x - p.home.x, p.c.y - p.home.y));
+    const band = night.foes.filter(f => f.camp === p.i).slice(0, FOLK.party);
+    // Goblinger går efter kisten, orker efter huset og den, der bor der.
+    const chest = [...scene.builder.top.values()].filter(b => b.k === 'chest').map(b => ({ x: b.tx * T + 8, y: b.ty * T + 12 })).sort((a, b) => Math.hypot(a.x - p.home.x, a.y - p.home.y) - Math.hypot(b.x - p.home.x, b.y - p.home.y))[0];
+    const goal = p.c.kind === 'goblin' && chest && Math.hypot(chest.x - p.home.x, chest.y - p.home.y) < 300 ? chest : p.home;
+    band.forEach((f, i) => {
+      let at = null;
+      for (let t = 0; t < 14 && !at; t++) { const b = a + (t % 2 ? 1 : -1) * Math.ceil(t / 2) * .25, x = p.home.x + Math.cos(b) * far + i * 16, y = p.home.y + Math.sin(b) * far; if (Math.hypot(x - state.x, y - state.y) > 240) at = night.clearSpot({ x, y, kind: f.kind }); }
+      if (at) { f.x = at.x; f.y = at.y; }
+      Object.assign(f, { siege: { ...goal, left: FOLK.siege }, angry: 0, prey: null, rival: null, raid: null, flee: false, back: false, full: 0, stuck: 0 });
+    });
+    this.of(p.id).raid = state.day; Sound.play('horn'); this.say(`${RACES[p.c.kind].many} er på vej for at angribe dit hus`, 6000); Save.touch();
+  }
+  // Slår på en væg eller en dør, der er i vejen. Giver true, hvis der var noget at slå på.
+  smash(f, a) {
+    const { builder, sparks } = this.scene;
+    for (const r of [14, 20, 8]) {
+      const tx = Math.floor((f.x + Math.cos(a) * r) / T), ty = Math.floor((f.y - 2 + Math.sin(a) * r) / T), key = tx + ',' + ty, b = builder.top.get(key);
+      if (!b || !WALLS[b.k]) continue;
+      if (f.cool > 0) return true;
+      f.cool = f.wait; b.worn = (b.worn || 0) + f.hurt * .5; b.img.setTint(0xffb0b0); this.scene.time.delayedCall(120, () => builder.top.get(key) === b && b.img.clearTint());
+      sparks[b.k === 'brick' ? 'bitStone' : 'bitWood'].explode(6, tx * T + 8, ty * T + 8); Sound.play(b.k === 'brick' ? 'stone' : 'wood');
+      if (b.worn < WALLS[b.k]) return true;
+      // Halvdelen af materialerne ligger tilbage.
+      const drops = Object.entries(PIECES[b.k].cost).flatMap(([i, n]) => Array(Math.floor(n / 2)).fill(i));
+      builder.drop(builder.top, key); Sound.play('fall');
+      drops.forEach((k, i) => this.scene.night.leaveLoot(k, { x: tx * T + 8, y: ty * T + 10 }, i));
+      Save.touch();
+      return true;
+    }
+    return false;
+  }
+  // En goblin, der når kisten, tager noget af maden.
+  rob(f) {
+    for (const b of this.scene.builder.top.values()) if (b.k === 'chest' && b.box && Math.hypot(b.tx * T + 8 - f.x, b.ty * T + 12 - f.y) < 26) {
+      const k = ['cooked', 'meat', 'berry'].find(k => b.box.has[k] > 0); if (!k) continue;
+      const n = Math.min(4, b.box.has[k]); b.box.has[k] -= n; this.scene.night.carry(f, { [k]: n }); f.siege = null; f.flee = true; Sound.play('steal');
+      this.say('En goblin har stjålet mad fra din kiste', 4000); Save.touch(); return true;
+    }
+    return false;
+  }
+}

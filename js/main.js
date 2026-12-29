@@ -59,6 +59,7 @@
       this.builder = new Builder(this, state, () => { drawBag(); this.belt.draw(); Save.touch(); });
       this.belt = new Toolbelt(state, (...a) => this.builder.say(...a), () => { drawBag(); this.builder.refresh(); this.belt.draw(); Save.touch(); });
       this.night = new Night(this, state, (...a) => this.builder.say(...a), calm);
+      this.folk = new Folk(this, state, (...a) => this.builder.say(...a));
       this.life = new Life(this, state, calm);
       this.needs = new Needs(this, state, (...a) => this.builder.say(...a));
       this.icon = icon; this.items = ITEMS;
@@ -133,7 +134,7 @@
       if (data?.mode === 'hard' && data.hp <= 0) data = null; // man døde på Hård, lige før siden blev lukket
       // Verdener fra før der var et valg fortsætter på Normal. En helt ny verden spørger.
       state.mode = !data || data.mode === null ? null : data.mode === 'hard' ? 'hard' : 'normal';
-      state.news = !data ? 0 : data.food === undefined ? 1 : data.warm === undefined ? 2 : data.stash === undefined ? 3 : 0;
+      state.news = !data ? 0 : data.food === undefined ? 1 : data.warm === undefined ? 2 : data.stash === undefined ? 3 : data.folk === undefined ? 4 : 0;
       // Skoven ligger yderst i det gemte, som den altid har gjort. De nye områder ligger under areas.
       state.areas = { forest: data, cave: data?.areas?.cave, frost: data?.areas?.frost };
       const area = Object.hasOwn(World.AREAS, data?.area ?? '') ? data.area : 'forest';
@@ -146,7 +147,7 @@
       for (const k of CRAFTED) state.tools[k] = Math.max(0, Math.min(RULES.life, Math.floor(+data?.tools?.[k] || 0)));
       state.tool = Object.hasOwn(TOOLS, data?.tool ?? '') && this.belt.has(data.tool) ? data.tool : 'wand';
       this.belt.rearm();
-      this.needs.load(data); this.life.load(data);
+      this.needs.load(data); this.life.load(data); this.folk.load(data);
       this.night.load(data);
       this.enter(area,+data?.x || World.START.x, +data?.y || World.START.y);
       drawBag(); this.belt.draw();
@@ -490,7 +491,7 @@
     state.playing = true;
     Sound.start();
     $('intro').hidden = true; $('hud').hidden = false; $('build').hidden = false; $('zoom').hidden = false; $('tools').hidden = false;
-    if (state.news) { scene().builder.say(state.news === 1 ? 'Nyt: Nu bliver du sulten, tørstig og træt, og du kan fryse. Hold øje med de nye bjælker' : state.news === 2 ? 'Nyt: Nu kan du fryse og blive syg. Bjælken med flammen er din varme' : 'Nyt: Væsnerne er blevet meget stærkere, og de har hver deres vaner. Pas på din mad, når goblinger er tæt på', 9000); state.news = 0; }
+    if (state.news) { scene().builder.say(state.news === 1 ? 'Nyt: Nu bliver du sulten, tørstig og træt, og du kan fryse. Hold øje med de nye bjælker' : state.news === 2 ? 'Nyt: Nu kan du fryse og blive syg. Bjælken med flammen er din varme' : state.news === 3 ? 'Nyt: Væsnerne er blevet meget stærkere, og de har hver deres vaner. Pas på din mad, når goblinger er tæt på' : 'Nyt: Lejrene er ikke altid dine fjender mere. Gå hen til en, der ikke er vred, og tryk for at tale', 9000); state.news = 0; }
     else if (!state.tools.axe && !state.tools.sledge) scene().builder.say('Smadr et træ og en sten med magi, og lav så en økse', 7000);
     if (matchMedia('(pointer:coarse)').matches) Controls.showTouch();
     document.activeElement?.blur();
@@ -503,7 +504,7 @@
   const scene = () => phaser?.scene.scenes[0];
   const read = () => ({
     x: Math.round(state.x), y: Math.round(state.y), bag: { ...state.bag }, mana: Math.floor(state.mana), tools: { ...state.tools }, tool: state.tool, known: { ...state.known }, ...scene().night.save(),
-    mode: state.mode, ...scene().needs.save(), ...scene().life.save(), ...areas(),
+    mode: state.mode, ...scene().needs.save(), ...scene().life.save(), ...scene().folk.save(), ...areas(),
   });
   const areas = () => {
     const all = { ...state.areas, [state.area]: scene().pack() }, tidy = a => ({ chests: a?.chests || {}, built: a?.built || {}, loose: a?.loose || [], gone: a?.gone || [] });

@@ -108,7 +108,7 @@ class Night {
     for (const dx of [-5, 5]) for (const dy of [-4, 1]) { const w = b.top.get(Math.floor((x + dx) / T) + ',' + Math.floor((y + dy) / T)); if (w && (PIECES[w.k].solid || w.k === 'door')) return true; }
     if (!f.flies && this.scene.blocked(x, y)) return true;
     if (f.flies && World.here.rooms && World.shore(x, y) < 0 && !World.wet(x, y)) return true;
-    const l = this.lit(x, y);
+    const l = !f.siege && this.lit(x, y);
     return !!l && Math.hypot(l.tx * T + 8 - x, l.ty * T + 12 - y) <= Math.hypot(l.tx * T + 8 - f.x, l.ty * T + 12 - f.y);
   }
   move(f, dx, dy) {
@@ -149,7 +149,7 @@ class Night {
   remove(f) { f.pouch?.destroy(); f.pouch = null; f.img.destroy(); f.glow?.destroy(); f.gone = true; }
   nearest(range) {
     let best = null, d = range;
-    for (const f of this.foes) { if (f.asleep) continue; const m = Math.hypot(f.x - this.state.x, f.y - this.state.y); if (m < d) { d = m; best = f; } }
+    for (const f of this.foes) { if (f.asleep || !this.scene.folk.fair(f)) continue; const m = Math.hypot(f.x - this.state.x, f.y - this.state.y); if (m < d) { d = m; best = f; } }
     return best;
   }
   strike(f, n, dx, dy, by = '') {
@@ -157,7 +157,7 @@ class Night {
     n *= f.k?.feels?.[by] ?? 1;
     const m = Math.hypot(dx, dy) || 1, heavy = f.heavy || 1;
     f.hp -= n; f.vx = dx / m * 150 * heavy; f.vy = dy / m * 150 * heavy; f.cool = Math.max(f.cool, .4 * heavy);
-    if (by !== 'foe') { this.rouse(f, f.k?.guard ? 9 : 12); if (f.hp > 0) this.shout(f); }
+    if (by !== 'foe') { if (by !== 'shield') this.scene.folk.struck(f, f.hp <= 0); this.rouse(f, f.k?.guard ? 9 : 12); if (f.hp > 0) this.shout(f); }
     Sound.play('hit'); f.img.setTint(0xffb0b0); this.scene.time.delayedCall(120, () => f.gone || f.img.clearTint());
     this.scene.sparks.bitDark.explode(f.hp > 0 ? 6 : 20, f.x, f.y - 7);
     if (by === 'bow' && f.k?.feels?.bow && !this.hinted?.[f.kind]) { (this.hinted ||= {})[f.kind] = 1; this.say(f.kind === 'troll' ? 'Pilene preller næsten af trolden. Ild gør mere ondt på den' : f.kind === 'golem' ? 'Pile bider ikke på sten. Prøv en hammer' : 'Orkens rustning tager noget af slaget', 4000); }
@@ -165,6 +165,7 @@ class Night {
     this.remove(f);
     this.foes = this.foes.filter(o => o !== f);
     // Falder den for en rival, er der en ny i lejren efter tre dage.
+    if (f.siege) f.siege = null;
     if (f.id) this.dead[f.id] = Math.max(1, this.state.day - (by === 'foe' ? NIGHT.back - 3 : 0));
     let i = 0;
     for (const [k, n] of Object.entries(f.sack || {})) for (let c = 0; c < n; c++) this.leaveLoot(k, f, i++);
@@ -186,10 +187,11 @@ class Night {
   }
 
   hurt(f) {
-    if (f.thief && this.steal(f)) return;
+    if (f.thief && !(this.scene.folk.mood(f) > 0) && this.steal(f)) return;
+    if (f.img && !this.scene.folk.hostile(f)) { f.full = 8; return; } // en tyv, der ikke fandt noget, går bare igen
     const { state } = this, dx = state.x - f.x, dy = state.y - f.y, m = Math.hypot(dx, dy) || 1;
     f.cool = f.wait; f.vx = -dx / m * 90; f.vy = -dy / m * 90;
-    if (this.bubble > 0) { if (f.img) this.strike(f, 1, -dx, -dy); return; }
+    if (this.bubble > 0) { if (f.img) this.strike(f, 1, -dx, -dy, 'shield'); return; }
     if (this.clock - this.hitAt < .8) return;
     this.hitAt = this.clock;
     state.hp = Math.max(0, state.hp - f.hurt); Sound.play('hurt');
@@ -292,7 +294,8 @@ class Night {
         if (this.phase === 'night' && phase === 'day') Sound.play('dawn');
         if (this.phase && phase === 'dusk') this.say('Det bliver mørkt. Find dine lamper eller dit hus', 4000);
         if (this.phase && phase === 'night') this.say('Natten er faldet på. Fjenderne ser længere nu', 4000);
-        if (this.phase === 'night' && phase === 'day') { this.say('Solen står op. Du klarede natten', 4000); this.settle(); scene.life.settle(); Save.touch(); }
+        if (this.phase === 'night' && phase === 'day') { this.say('Solen står op. Du klarede natten', 4000); scene.folk.dawn(); this.settle(); scene.life.settle(); Save.touch(); }
+        if (this.phase && phase === 'night') { const p = scene.folk.plot(); if (p) scene.folk.raid(p); }
         this.phase = phase;
       }
       const deep = !!World.here.deep;
@@ -304,6 +307,7 @@ class Night {
       this.chill = Math.max(0, (this.chill || 0) - dt);
       scene.needs.update(dt);
       if (this.fainting) return;
+      scene.folk.watch(dt);
       this.act(dt, deep ? 'night' : phase);
       const p = this.pouch;
       if (p && p.area === state.area && !this.fainting && Math.hypot(p.x - state.x, p.y - state.y) < 13) {
@@ -333,8 +337,10 @@ class Night {
     if (f.flee || f.back || !f.k.rival) return;
     let best = null, d = Math.min(see, 130);
     for (const o of this.foes) if (!o.asleep && f.k.rival.includes(o.kind) && far(o) < d) { d = far(o); best = o; }
-    if (best && (d < m || !f.hunts)) { f.rival = best; f.prey = null; f.seen = .7; this.rouse2(f, best); return; }
-    if (f.hunts || f.angry > 0 || f.prey || f.sack) return;
+    if (best && !f.siege && (d < m || !f.hunts)) { f.rival = best; f.prey = null; f.seen = .7; this.rouse2(f, best); return; }
+    // Venner blander sig, når nogen er efter en.
+    if (scene.folk.mood(f) > 0 && m < 320) { const o = this.foes.find(o => o.hunts && !o.asleep && o.camp !== f.camp && scene.folk.hostile(o) && far(o) < 220); if (o) { f.rival = o; f.seen = .7; this.rouse2(f, o); return; } }
+    if (f.hunts || f.angry > 0 || f.prey || f.sack || f.siege) return;
     if (f.thief) {
       const l = scene.loose.find(l => !l.fly && FRESH[l.item] && Math.hypot(l.x - f.x, l.y - f.y) < 130);
       if (l) {
@@ -393,13 +399,17 @@ class Night {
         if (!night && !f.img.alpha) { f.x = f.home.x; f.y = f.home.y; f.hp = f.most; f.angry = 0; continue; }
       }
       const hx = f.home.x - f.x, hy = f.home.y - f.y, away = Math.hypot(hx, hy);
+      const folk = scene.folk, mood = folk.mood(f), hostile = folk.hostile(f);
+      if (f.siege && ((f.siege.left -= dt) <= 0 || phase === 'day' || f.hp < f.most * .35)) { f.siege = null; f.angry = 0; }
+      if (away > 700 && m > 450 && !f.siege) { f.x = f.home.x; f.y = f.home.y; f.flee = false; } // er kommet hjem uden for ens synsfelt
+      f.told = Math.max(0, (f.told || 0) - dt);
       if (m > 800 && away < 60) continue; // for langt væk til at betyde noget
       f.called = Math.max(0, (f.called || 0) - dt); f.full = Math.max(0, (f.full || 0) - dt);
       f.age += dt; f.cool = Math.max(0, f.cool - dt); f.angry = Math.max(0, f.angry - dt);
 
       // Jagt, når man er tæt nok på, og gå hjem, når man er løbet for langt.
       const see = f.see * (night ? 1.5 : f.kind === 'troll' ? .8 : 1) * (f.hunts ? 1.6 : 1), leash = f.leash * (night ? 1.4 : 1) * (f.angry ? 1.5 : 1);
-      if (away > leash && !f.raid && !f.rival) f.back = true; else if (away < 40) f.back = false;
+      if (away > leash && !f.raid && !f.rival && !f.siege) f.back = true; else if (away < 40) f.back = false;
       // En tyv med byttet på sig løber hjem. En goblin, der er ved at dø, flygter også.
       if (f.thief) {
         if (!f.flee && !f.sack && f.hp < f.most * .4 && (f.angry > 0 || f.rival) && !f.fled) { f.flee = true; f.fled = true; }
@@ -407,9 +417,11 @@ class Night {
         if (f.hp >= f.most) f.fled = false;
       }
       this.plan(f, m, dt, see);
-      const hunts = !f.back && !f.flee && !f.rival && (f.angry > 0 || (m < see && !(f.full > 0)));
+      // En goblin på vagt slår ikke, men den lister sig gerne til lidt mad.
+      const sneaks = f.thief && !mood && !f.sack && !(folk.pass[folk.id(f)] > 0) && (state.bag.cooked || state.bag.meat || state.bag.berry);
+      const hunts = !f.back && !f.flee && !f.rival && (f.angry > 0 || (m < see * (f.siege ? 1.6 : 1) && !(f.full > 0) && (hostile || sneaks)));
       if (hunts) f.prey = null;
-      if (hunts && !f.hunts) { f.seen = .7; this.rouse(f, Math.max(f.angry, f.k.pack ? 5 : 2)); if (f.k.guard) Sound.play('roar'); }
+      if (hunts && !f.hunts) { f.seen = .7; if (hostile) this.rouse(f, Math.max(f.angry, f.k.pack ? 5 : 2)); if (f.k.guard) Sound.play('roar'); }
       f.hunts = hunts; f.seen = Math.max(0, (f.seen || 0) - dt);
       if (!hunts && f.angry <= 0 && f.hp < f.most) f.hp = Math.min(f.most, f.hp + dt * Math.max(.7, f.most * WILDS.heal));
 
@@ -421,6 +433,11 @@ class Night {
       else if (hunts && f.k.pack) [a, v] = this.flank(f, dx, dy, m, v, dt);
       else if (hunts) a = Math.atan2(dy, dx) + (f.kind === 'bat' ? Math.sin(f.age * 3) * .7 : 0);
       else if (f.prey) { a = Math.atan2(f.prey.y - f.y, f.prey.x - f.x); face = f.prey.x - f.x; v = WILDS.run; }
+      else if (f.siege) {
+        a = Math.atan2(f.siege.y - f.y, f.siege.x - f.x);
+        if (f.thief && !f.sack && folk.rob(f)) v = 0;
+        else if (Math.hypot(f.siege.x - f.x, f.siege.y - f.y) < 26) { f.siege.x = state.x; f.siege.y = state.y; if (f.sack || m > 300) f.siege = null; }
+      }
       else if (f.raid) { a = Math.atan2(f.raid.y - f.y, f.raid.x - f.x); }
       else if (f.back || away > 60) { a = Math.atan2(hy, hx); v *= .8; }
       else {
@@ -431,14 +448,14 @@ class Night {
       if (f.kind === 'slime') v *= hop < .5 ? 1.5 : 0;
       if (f.cool > 0 || (hunts && m < 7)) v = 0;
       if (f.aside > 0) { f.aside -= dt; a += f.side; }
-      const lamp = this.lit(f.x, f.y);
+      const lamp = !f.siege && this.lit(f.x, f.y);
       if (lamp) { a = Math.atan2(f.y - lamp.ty * T - 12, f.x - lamp.tx * T - 8); v = f.speed; }
       // De holder lidt afstand til hinanden, så man kan se, hvor mange der er.
       for (const o of this.foes) if (o !== f && !o.asleep) { const sx = f.x - o.x, sy = f.y - o.y, d = Math.hypot(sx, sy), room = 14 + ((f.reach || 0) + (o.reach || 0)) / 2; if (d < room) { const push = (room - d) / room * 60 * dt; this.move(f, (d ? sx / d : f.id > o.id ? 1 : -1) * push, d ? sy / d * push : 0); } }
       const ox = f.x, oy = f.y;
       this.move(f, Math.cos(a) * v * dt + f.vx * dt, Math.sin(a) * v * dt + f.vy * dt);
       // Går den mod et træ eller en sø, prøver den at gå udenom.
-      if (v && Math.hypot(f.x - ox, f.y - oy) < v * dt * .5) f.stuck += dt; else f.stuck = Math.max(0, f.stuck - dt * 2);
+      if (v && Math.hypot(f.x - ox, f.y - oy) < v * dt * .5) { f.stuck += dt; if (f.siege && (hunts || f.aside <= 0) && folk.smash(f, a)) f.stuck = 0; } else f.stuck = Math.max(0, f.stuck - dt * 2);
       if (f.stuck > .15 && f.aside <= 0) { f.side = (f.tries = (f.tries || 0) + 1) % 4 < 2 ? 1.4 : -1.4; f.aside = .45 + Math.random() * .4; f.stuck = 0; }
       f.vx *= Math.exp(-6 * dt); f.vy *= Math.exp(-6 * dt);
 
@@ -451,6 +468,7 @@ class Night {
       f.glow?.setPosition(f.x, f.y - lift - (f.kind === 'golem' ? 21 : 7)).setAlpha(f.img.alpha);
       const top = Math.round(f.y - lift - (f.tall || 14) - 5), x = Math.round(f.x);
       if (f.hp < f.most && !f.asleep) { const w = f.most > 12 ? 24 : 14; g.fillStyle(0x0c211f).fillRect(x - w / 2 - 1, top - 1, w + 2, 4).fillStyle(0xff8a86).fillRect(x - w / 2, top, Math.max(1, Math.round(w * f.hp / f.most)), 2); }
+      if (mood > 0) g.fillStyle(0x0c211f).fillRect(x - 3, top - 5, 7, 5).fillRect(x - 2, top - 1, 5, 3).fillStyle(0xff83bd).fillRect(x - 2, top - 4, 2, 2).fillRect(x + 1, top - 4, 2, 2).fillRect(x - 2, top - 3, 5, 2).fillRect(x - 1, top - 1, 3, 1).fillRect(x, top, 1, 1);
       if (f.seen > 0 && !f.asleep) g.fillStyle(0x0c211f).fillRect(x - 2, top - 13, 4, 11).fillStyle(0xffd86b).fillRect(x - 1, top - 12, 2, 5).fillRect(x - 1, top - 5, 2, 2);
       if (m < (this.bubble > 0 ? 20 : 11) + (f.reach || 0) / 2 && f.cool <= 0 && f.img.alpha > .8 && !f.flee && !(f.full > 0 && f.angry <= 0) && !f.rival) { this.hurt(f); if (this.fainting) return; }
     }
@@ -467,7 +485,7 @@ class Night {
     this.shots = this.shots.filter(s => {
       s.left -= dt; s.x += s.vx * dt; s.y += s.vy * dt;
       s.img.setPosition(s.x, s.y); if (!s.arrow) s.img.setAngle(now360(s.left)); s.glow?.setPosition(s.x, s.y);
-      const f = this.foes.find(f => !f.asleep && Math.hypot(f.x - s.x, f.y - 7 - s.y) < 13 + (f.reach || 0) / 2);
+      const f = this.foes.find(f => !f.asleep && scene.folk.fair(f) && Math.hypot(f.x - s.x, f.y - 7 - s.y) < 13 + (f.reach || 0) / 2);
       if (f) this.strike(f, s.dmg, s.vx, s.vy, s.arrow ? 'bow' : 'fire');
       const prey = !f && scene.life.at(s.x, s.y);
       if (prey) scene.life.strike(prey, s.dmg);
