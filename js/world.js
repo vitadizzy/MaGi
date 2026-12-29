@@ -82,6 +82,7 @@ const World = (() => {
     rock1: { gives: 'stone', hits: 5, n: 3, hw: 11, hh: 5, base: 20 }, rock2: { gives: 'stone', hits: 5, n: 3, hw: 11, hh: 5, base: 20 },
     crystal: { gives: 'crystal', hits: 4, n: 2, hw: 10, hh: 4, base: 29, glow: 'glowBlue' }, rose: { gives: 'crystal', hits: 4, n: 2, hw: 10, hh: 4, base: 29, glow: 'glowPink' },
     shroomA: { gives: 'shroom', item: 'blue', hits: 1, n: 1, hw: 0, hh: 0, base: 17, glow: 'glowBlue' }, shroomB: { gives: 'shroom', item: 'red', hits: 1, n: 1, hw: 0, hh: 0, base: 17 },
+    bush: { gives: 'berry', item: 'berry', yield: 2, hits: 1, n: 1, hw: 0, hh: 0, base: 17, bare: 'bushBare' }, frostbush: { gives: 'berry', item: 'berry', yield: 2, hits: 1, n: 1, hw: 0, hh: 0, base: 17, bare: 'frostbushBare' },
     tuft: { hw: 0, hh: 0, base: 5 },
     frostpine: { gives: 'wood', hits: 7, n: 4, hw: 5, hh: 4, base: 66 }, snowrock: { gives: 'stone', hits: 5, n: 3, hw: 11, hh: 5, base: 20 },
     // Lejrenes ting kan ikke samles.
@@ -163,7 +164,24 @@ const World = (() => {
   };
 
   // Hele området: den gamle del, som den altid har været, og så det nye land mod øst og syd og lejrene.
+  // Bærbuske: flest omkring starten, så man kan klare sig tæt på hjemmet.
   const place = () => {
+    const list = placeAll();
+    if (now === 'cave') return list;
+    let n = 0;
+    const rnd = () => hash(n++, 91, now.length), bushes = [], kind = now === 'frost' ? 'frostbush' : 'bush';
+    const put = (want, gap, at) => { for (let i = 0, got = 0; i < 1500 && got < want; i++) {
+      const [x, y] = at().map(Math.round);
+      if (x < 70 || y < 96 || x > A.w - 70 || y > A.h - 60 || shore(x, y) < 10 || pathDist(x, y) < 18 || A.camps.some(c => Math.hypot(c.x - x, c.y - y) < 120)) continue;
+      if (now === 'forest' && Math.hypot(x - RUNE.x, (y - RUNE.y) * 1.2) < 75) continue;
+      if (bushes.some(o => Math.hypot(o.x - x, o.y - y) < gap) || list.some(o => o.kind !== 'tuft' && Math.hypot(o.x - x, (o.y - y) * 1.3) < 24)) continue;
+      bushes.push({ kind, x, y }); got++;
+    } };
+    if (now === 'forest') put(9, 70, () => { const a = rnd() * 6.28, r = 90 + rnd() * 300; return [START.x + Math.cos(a) * r, START.y + Math.sin(a) * r]; });
+    put(now === 'forest' ? 42 : 14, 210, () => [rnd() * A.w, rnd() * A.h]);
+    return [...list, ...bushes];
+  };
+  const placeAll = () => {
     const all = A, { w, h, camps } = all, bigger = w > W;
     A = { ...AREAS[now] };
     let list; try { list = placeOld(); } finally { A = all; }
@@ -218,7 +236,7 @@ const World = (() => {
     const rnd = () => hash(n++, 83, now.length), g0 = now === 'forest' ? START : A.gates[0];
     for (const [kind, want] of Object.entries(A.stray)) for (let i = 0, tries = 0; i < want && tries < 900; tries++) {
       const x = 80 + rnd() * (A.w - 160), y = 100 + rnd() * (A.h - 170);
-      if (shore(x, y) < 14 || Math.hypot(x - g0.x, y - g0.y) < 330 || A.camps.some(c => Math.hypot(c.x - x, c.y - y) < 200) || out.some(o => Math.hypot(o.x - x, o.y - y) < 150)) continue;
+      if (shore(x, y) < 14 || Math.hypot(x - g0.x, y - g0.y) < (now === 'forest' ? 560 : 330) || A.camps.some(c => Math.hypot(c.x - x, c.y - y) < 200) || out.some(o => Math.hypot(o.x - x, o.y - y) < 150)) continue;
       out.push({ id: `${now}:${kind}${i++}`, kind, x, y });
     }
     return out;

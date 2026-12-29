@@ -261,6 +261,29 @@ const Art = (() => {
     g.fillStyle = '#48d8e8'; g.fillRect(15, 8, 3, 2); g.fillRect(22, 8, 3, 2); g.fillRect(18, 18, 4, 5); g.fillStyle = '#eaffff'; g.fillRect(16, 8, 1, 1); g.fillRect(23, 8, 1, 1); g.fillRect(19, 19, 1, 3);
     return c;
   };
+  // Hjorten ses fra siden: krop og hals af klumper, ben og gevir i enkelte pixels.
+  const deer = (step, T, horn) => {
+    const c = make(30, 30), g = c.getContext('2d'), px = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    shadow(g, 14, 27, 10, 2);
+    for (const [x, d] of step ? [[5, 1], [9, -1], [15, 1], [19, -1]] : [[6, 0], [9, 0], [16, 0], [19, 0]]) { px(OUT, x + d - 1, 19, 4, 9); px(T[1], x + d, 19, 2, 8); }
+    blobs(g, 30, 30, [[12, 17, 9, 5], [20, 13, 3, 6], [23, 9, 4, 3]], T, .1, 5);
+    px(OUT, 27, 9, 2, 2); px(OUT, 24, 8, 1, 1); px(T[3], 2, 14, 2, 3); px(T[3], 9, 14, 1, 1); px(T[3], 13, 15, 1, 1); px(T[3], 7, 17, 1, 1);
+    for (const x of [19, 24]) { px(horn, x, 2, 1, 5); px(horn, x - 2, 1, 1, 3); px(horn, x - 1, 3, 1, 1); px(horn, x + 1, 1, 1, 3); }
+    return c;
+  };
+  const bush = (T, berries, dot) => {
+    const c = make(26, 21), g = c.getContext('2d');
+    shadow(g, 13, 17, 10, 3); blobs(g, 26, 20, [[7, 12, 6, 5], [19, 12, 6, 5], [13, 9, 8, 7]], T, .35, 12);
+    if (berries) for (const [x, y] of [[6, 10], [11, 5], [16, 8], [20, 11], [10, 12], [15, 14], [5, 14]]) { g.fillStyle = OUT; g.fillRect(x - 1, y - 1, 4, 4); g.fillStyle = dot; g.fillRect(x, y, 2, 2); g.fillStyle = '#ffffff'; g.fillRect(x, y, 1, 1); }
+    return c;
+  };
+  const bed = () => {
+    const c = make(16, 28), g = c.getContext('2d'), px = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    px(OUT, 0, 0, 16, 28); px('#8a4f3a', 1, 1, 14, 5); px('#c98a5c', 1, 1, 14, 1); px('#f3ead9', 2, 6, 12, 5); px('#cfc3d6', 2, 10, 12, 1); px('#7147b8', 1, 12, 14, 11); px('#a274e0', 1, 11, 14, 2);
+    for (const [x, y] of [[4, 15], [10, 17], [5, 20], [12, 21]]) px('#ffd86b', x, y, 1, 1);
+    px('#5a3691', 1, 21, 14, 2); px('#a0603f', 1, 23, 14, 3); px('#74413a', 1, 26, 14, 1);
+    return c;
+  };
   const GOB = { o: OUT, g: '#8fc04e', G: '#5f8f3a', e: '#fff0a8', E: '#c8323c', n: '#4a7030', m: '#fff6cf', b: '#a0603f', B: '#74413a', y: '#ffd86b', w: '#c98a5c' };
   const goblinRows = legs => ['................', '.....oooooo.....', 'oo..ogggggGo..oo', 'oGooggggggGGooGo', '.oGggggggggGGGo.', '..ogeEggeEgGoo..', '...ogggnggGo....', '...ogmnnnmGo.oo.', '....ooggGoo.owwo', '...obbbbbBo.owwo',
     '..ogobbbbBogowo.', '..ogobyyBBoGowo.', '...oobbbBBoooo..', '....obbbBBo.....', ...legs];
@@ -426,6 +449,17 @@ const Art = (() => {
       flyA0: fly(1, '#ffb3cf', '#e0559b'), flyA1: fly(0, '#ffb3cf', '#e0559b'), flyB0: fly(1, '#fff0a8', '#ff9a3c'), flyB1: fly(0, '#fff0a8', '#ff9a3c'), flake: dot(1, '#ffffff'),
       frostpine: pine(['#1d4a66', '#2a6480', '#3d8299', '#6bb0bd'], true), snowrock: snowrock(), stalag: stalag(),
       gate_cave: gate(['#4a2a78', '#7147b8', '#c9a0ff']), gate_frost: gate(['#2b93c9', '#6fd0ff', '#eaffff']), gate_forest: gate(['#1d6158', '#45aa6d', '#c9f08f']),
+      deer0: deer(0, ['#6b4030', '#a0603f', '#c98a5c', '#f0d2a8'], '#f0d2a8'), deer1: deer(1, ['#6b4030', '#a0603f', '#c98a5c', '#f0d2a8'], '#f0d2a8'), reindeer0: deer(0, ['#7a6f86', '#a3a0b8', '#cfd3e2', '#ffffff'], '#8a6350'), reindeer1: deer(1, ['#7a6f86', '#a3a0b8', '#cfd3e2', '#ffffff'], '#8a6350'),
+      bush: bush(['#1d6158', '#2a8566', '#45aa6d', '#86d07a'], 1, '#e8483c'), bushBare: bush(['#1d6158', '#2a8566', '#45aa6d', '#86d07a']), frostbush: bush(['#3d6a80', '#6b9db0', '#bcd6e6', '#f4fbff'], 1, '#7147b8'), frostbushBare: bush(['#3d6a80', '#6b9db0', '#bcd6e6', '#f4fbff']),
+      bed: bed(), hearth: campfire(0),
+      item_berry: fromRows(['............', '......gg....', '....ggGg....', '..oo.G..oo..', '.orro..orro.', 'orwrRoorwrRo', 'orrrRoorrrRo', '.oRRoooooRo.', '..ooorro.o..', '...orwrRo...', '...orrRRo...', '....oooo....'], { o: OUT, r: '#e8483c', R: '#a33a5e', w: '#ffffff', g: '#86d07a', G: '#2a8566' }),
+      item_meat: fromRows(['............', '...oooo.....', '..orrrroo...', '.orrpprrro..', '.orpwwprrRo.', '.orpwwprrRo.', '.orrpprrrRo.', '..orrrrrRRo.', '...orrRRRo..', '....ooooowo.', '........owwo', '.........oo.'], { o: OUT, r: '#e2637a', R: '#a33a5e', p: '#ffb3c0', w: '#fff6e8' }),
+      item_cooked: fromRows(['............', '...oooo.....', '..orrrroo...', '.orrpprrro..', '.orpwwprrRo.', '.orpwwprrRo.', '.orrpprrrRo.', '..orrrrrRRo.', '...orrRRRo..', '....ooooowo.', '........owwo', '.........oo.'], { o: OUT, r: '#a0603f', R: '#6b4030', p: '#c98a5c', w: '#fff6e8' }),
+      need_food: fromRows(['.ooooo...', 'orrrrro..', 'orpprRo..', 'orprrRo..', 'orrrRRo..', '.oRRRooo.', '..ooo.owo', '......owo', '.......o.'], { o: OUT, r: '#c98a5c', R: '#8a4f3a', p: '#f0c99a', w: '#fff6e8' }),
+      need_water: fromRows(['....o....', '...obo...', '...obo...', '..obbbo..', '.owbbbbo.', '.owbbbbo.', '.obbbbBo.', '..obBBo..', '...ooo...'], { o: OUT, b: '#54b9d2', B: '#2b7fae', w: '#ffffff' }),
+      need_rest: fromRows(['.oooooo..', '.owwwwo..', '.oooowo..', '...owo...', '..owooooo', '.owwwowwo', '.ooooooow', '.....owo.', '.....owwo'], { o: OUT, w: '#d8e4ff' }),
+      bow: fromRows(['.oo.....', 'owwo....', '.oowo...', '...owo..', '...sowo.', '...s.owo', '...s.oro', '...s.oro', '...s.owo', '...sowo.', '...owo..', '.oowo...', 'owwo....', '.oo.....'], { o: OUT, w: '#c98a5c', r: '#e0559b', s: '#f3ead9' }),
+      dart: fromRows(['r........s.', 'rwwwwwwwwss', 'r........s.'], { r: '#ff8a86', w: '#e8b57c', s: '#eaf6ff' }),
       musicOn: fromRows(['....wwwwwww.','....wwwwwww.','....w.....w.','....w.....w.','....w.....w.','....w.....w.','....w.....w.','..www...www.','.wwww..wwww.','.www...www..','............'], { w: '#f3ffe9' }), musicOff: fromRows(['....wwwwwww.','....wwwwwww.','....w.....w.','....w.....w.','....w..r..r.','....w..rrrr.','....w...rr..','..www...rr..','.wwww..rrrr.','.www...r..r.','............'], { w: '#8fb0a5', r: '#ff8a86' }),
       soundOn: fromRows(['.....ww.....', '....www..w..', '...wwww...w.', 'wwwwwww.w..w', 'wwwwwww..w.w', 'wwwwwww..w.w', 'wwwwwww..w.w', 'wwwwwww.w..w', '...wwww...w.', '....www..w..', '.....ww.....'], { w: '#f3ffe9' }),
       soundOff: fromRows(['.....ww.....', '....www.....', '...wwww.....', 'wwwwwww.r..r', 'wwwwwww.rrrr', 'wwwwwww..rr.', 'wwwwwww..rr.', 'wwwwwww.rrrr', '...wwww.r..r', '....www.....', '.....ww.....'], { w: '#8fb0a5', r: '#ff8a86' }), fire, shield, sprout, flame, pouch, sun, moon, bubble: bubble(), glowFire: glow(24, '255,150,60'), bitDark: dot(2, '#9a6ad0'), bitFire: dot(2, '#ff9a3c'), bitGreen: dot(2, '#c9f08f'), wand, axe, sledge, house, arrow, arrowNo: fromRows(['ooooooooo', 'oyyyyyyyo', '.oyyyyyo.', '..oyyyo..', '...oyo...', '....o....'], { o: OUT, y: '#8d93b0' }), tuft,

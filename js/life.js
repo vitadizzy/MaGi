@@ -1,21 +1,61 @@
-// Småliv uden betydning for spillet: harer, sommerfugle og sne.
+// Dyr og småliv: harer og hjorte, man kan jage, sommerfugle og sne.
+const PREY = {
+  hare: { hp: 1, meat: 1, run: 105, fear: 46, tall: 9 },
+  deer: { hp: 4, meat: 3, run: 100, fear: 105, tall: 22 },
+};
+const WILD = { forest: { hare: ['hare', 22], deer: ['deer', 9] }, frost: { hare: ['snowhare', 16], deer: ['reindeer', 6] } };
+const BACK = 2; // så mange døgn går der, før der kommer et nyt dyr, hvor man har nedlagt et
+
 class Life {
-  constructor(scene, state, calm) { Object.assign(this, { scene, state, calm, all: [], snow: [] }); }
+  constructor(scene, state, calm) { Object.assign(this, { scene, state, calm, all: [], snow: [], hunted: {} }); }
+  load(data) {
+    this.hunted = {};
+    for (const [area, kinds] of Object.entries(WILD)) for (const k of Object.keys(kinds)) {
+      const list = data?.hunted?.[area]?.[k];
+      if (Array.isArray(list)) (this.hunted[area] ||= {})[k] = list.filter(Number.isFinite).slice(-40);
+    }
+  }
+  save() { const now = this.state.day + this.state.time, out = {}; for (const [a, o] of Object.entries(this.hunted)) for (const [k, l] of Object.entries(o)) { const keep = l.filter(t => now - t < BACK); if (keep.length) (out[a] ||= {})[k] = keep.map(t => Math.round(t * 100) / 100); } return { hunted: out }; }
+  add(kind, tex, n, far = 0) {
+    const s = this.scene;
+    for (let i = 0, tries = 0; i < n && tries < 400; tries++) {
+      const x = 90 + Math.random() * (World.W - 180), y = 120 + Math.random() * (World.H - 200);
+      if (s.blocked(x, y) || Math.hypot(x - this.state.x, y - this.state.y) < far) continue;
+      const k = PREY[kind];
+      this.all.push({ kind, tex, k, hp: k?.hp, wind: 4, x, y, vx: 0, vy: 0, t: Math.random() * 3, p: Math.random() * 9, img: s.add.image(x, y, tex + '0').setOrigin(.5, 1) }); i++;
+    }
+  }
   enter() {
     for (const c of [...this.all, ...this.snow]) c.img.destroy();
     this.all = []; this.snow = [];
-    const s = this.scene, area = this.state.area, add = (kind, tex, n) => {
-      for (let i = 0, tries = 0; i < n && tries < 400; tries++) {
-        const x = 90 + Math.random() * (World.W - 180), y = 120 + Math.random() * (World.H - 200);
-        if (s.blocked(x, y)) continue;
-        this.all.push({ kind, tex, x, y, vx: 0, vy: 0, t: Math.random() * 3, p: Math.random() * 9, img: s.add.image(x, y, tex + '0').setOrigin(.5, 1) }); i++;
-      }
-    };
-    if (area === 'forest') { add('hare', 'hare', 22); add('fly', 'flyA', 20); add('fly', 'flyB', 18); }
-    if (area === 'frost') {
-      add('hare', 'snowhare', 16);
-      this.snow = Array.from({ length: 160 }, (_, i) => ({ x: Math.random() * 1400, y: Math.random() * 900, v: 14 + i % 5 * 5, p: i, img: s.add.image(0, 0, 'flake').setDepth(5000).setScale(i % 4 ? 1 : 2).setAlpha(.85) }));
+    const s = this.scene, area = this.state.area;
+    this.settle(60);
+    if (area === 'forest') { this.add('fly', 'flyA', 20); this.add('fly', 'flyB', 18); }
+    if (area === 'frost') this.snow = Array.from({ length: 160 }, (_, i) => ({ x: Math.random() * 1400, y: Math.random() * 900, v: 14 + i % 5 * 5, p: i, img: s.add.image(0, 0, 'flake').setDepth(5000).setScale(i % 4 ? 1 : 2).setAlpha(.85) }));
+  }
+  // Fylder op til det antal dyr, området kan have, men ikke dem, man har nedlagt for nylig.
+  settle(far = 500) {
+    const { area, day, time } = this.state;
+    for (const [kind, [tex, most]] of Object.entries(WILD[area] || {})) {
+      const gone = (this.hunted[area]?.[kind] || []).filter(t => day + time - t < BACK).length;
+      this.add(kind, tex, most - gone - this.all.filter(c => c.kind === kind).length, far);
     }
+  }
+  nearest(range) {
+    let best = null, d = range;
+    for (const c of this.all) if (c.k) { const m = Math.hypot(c.x - this.state.x, c.y - this.state.y); if (m < d) { d = m; best = c; } }
+    return best;
+  }
+  at(x, y) { return this.all.find(c => c.k && Math.abs(c.x - x) < (c.kind === 'deer' ? 12 : 9) && y > c.y - c.k.tall - 3 && y < c.y + 5); }
+  strike(c, n) {
+    if (c.gone) return;
+    const { scene, state } = this;
+    c.hp -= n; Sound.play('hit'); scene.sparks.bitWood.explode(c.hp > 0 ? 5 : 12, c.x, c.y - 7);
+    if (c.hp > 0) { c.scared = 5; c.wind = 4; c.img.setTint(0xffb0b0); scene.time.delayedCall(120, () => c.gone || c.img.clearTint()); return; }
+    c.gone = true; c.img.destroy(); this.all = this.all.filter(o => o !== c);
+    ((this.hunted[state.area] ||= {})[c.kind] ||= []).push(state.day + state.time);
+    for (let i = 0; i < c.k.meat; i++) scene.night.leaveLoot('meat', c, i);
+    Save.touch();
   }
   update(dt, now) {
     const { state, scene } = this, day = state.time < NIGHT.dusk || state.time >= NIGHT.dawn;
@@ -28,14 +68,21 @@ class Life {
         c.img.setPosition(c.x + Math.sin(now / 1900 + c.p) * 40, c.y - 10 + Math.sin(now / 700 + c.p * 3) * 12).setDepth(4990).setTexture(c.tex + Math.floor(now / 130 + c.p) % 2);
         continue;
       }
-      const dx = c.x - state.x, dy = c.y - state.y, m = Math.hypot(dx, dy) || 1, scared = m < 46;
-      if (scared && c.t < .9) { c.vx = dx / m * 105; c.vy = dy / m * 105; c.t = 1; }
+      const dx = c.x - state.x, dy = c.y - state.y, m = Math.hypot(dx, dy) || 1;
+      c.scared = Math.max(0, (c.scared || 0) - dt);
+      const scared = m < c.k.fear || c.scared > 0;
+      // Dyr er hurtige, men bliver forpustede. Så kan man indhente dem.
+      c.wind = Math.max(0, Math.min(4, c.wind + (scared ? -dt : dt * .6)));
+      if (c.wind <= 0) c.puffed = 2.5;
+      c.puffed = Math.max(0, (c.puffed || 0) - dt);
+      const run = c.k.run * (c.puffed ? .5 : 1);
+      if (scared && c.t < .9) { const off = c.bump ? (c.p > 4.5 ? 1.2 : -1.2) : 0, a = Math.atan2(dy, dx) + off; c.vx = Math.cos(a) * run; c.vy = Math.sin(a) * run; c.t = 1; c.bump = false; }
       else if (c.t <= 0) { const a = Math.random() * 6.28, go = Math.random() < .5; c.vx = go ? Math.cos(a) * 28 : 0; c.vy = go ? Math.sin(a) * 28 : 0; c.t = 1 + Math.random() * 2; }
       const x = c.x + c.vx * dt, y = c.y + c.vy * dt;
-      if (scene.blocked(x, c.y)) c.vx *= -1; else c.x = x;
-      if (scene.blocked(c.x, y)) c.vy *= -1; else c.y = y;
-      const moving = Math.hypot(c.vx, c.vy) > 1, hop = moving ? Math.abs(Math.sin(now / 110 + c.p)) * 4 : 0;
-      c.img.setTexture(c.tex + (hop > 1.5 ? 1 : 0)).setPosition(c.x, c.y - hop).setDepth(c.y);
+      if (scene.blocked(x, c.y)) { c.vx *= -1; c.bump = true; } else c.x = x;
+      if (scene.blocked(c.x, y)) { c.vy *= -1; c.bump = true; } else c.y = y;
+      const moving = Math.hypot(c.vx, c.vy) > 1, hop = moving && c.kind === 'hare' ? Math.abs(Math.sin(now / 110 + c.p)) * 4 : 0;
+      c.img.setTexture(c.tex + (c.kind === 'hare' ? +(hop > 1.5) : moving ? Math.floor(now / (scared ? 90 : 200) + c.p) % 2 : 0)).setPosition(c.x, c.y - hop).setDepth(c.y);
       if (c.vx) c.img.setFlipX(c.vx < 0);
     }
     const v = scene.cameras.main.worldView;

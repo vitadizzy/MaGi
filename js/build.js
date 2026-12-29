@@ -8,6 +8,8 @@ const PIECES = {
   brick: { name: 'Stenvæg', cost: { stone: 2 }, solid: true, joins: true },
   door: { name: 'Dør', cost: { wood: 3 }, joins: true },
   lamp: { name: 'Magisk lampe', cost: { stone: 1, crystal: 1 }, solid: true, glow: 'glowBlue' },
+  hearth: { name: 'Bål', cost: { wood: 3, stone: 2 }, solid: true, glow: 'glowFire' },
+  bed: { name: 'Seng', cost: { wood: 8 }, solid: true },
 };
 const NAMES = { wood: 'træ', stone: 'sten', crystal: 'krystaller' };
 const amount = (i, n) => `${n} ${n === 1 ? { crystal: 'krystal' }[i] || NAMES[i] : NAMES[i]}`;
@@ -26,8 +28,8 @@ class Builder {
       if (!state.playing || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       if (e.code === 'KeyB') this.toggle();
       if (e.code === 'Escape' && this.on) this.toggle();
-      const n = /^(?:Digit|Numpad)([1-8])$/.exec(e.code);
-      if (n && this.on) this.choose(this.ui.list.children[n[1] - 1].dataset.k);
+      const n = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+      if (n && this.on) this.choose(this.ui.list.children[(+n[1] || 10) - 1].dataset.k);
     });
     const area = $('game');
     const at = e => { const p = scene.cameras.main.getWorldPoint(e.clientX, e.clientY); return [Math.floor(p.x / T), Math.floor(p.y / T)]; };
@@ -148,6 +150,7 @@ class Builder {
         const open = Math.abs(cx - hx) < 15 && Math.abs(foot - 8 - hy) < 19;
         if (open !== !!b.open) { b.open = open; b.img.setTexture(this.texture('door', b.mask || 0, open)); }
       }
+      if (b.k === 'hearth') { if (!this.scene.night.calm) b.img.setTexture(Math.floor(performance.now() / 150 + b.tx) % 2 ? 'campfire1' : 'hearth'); continue; }
       const behind = hy < foot - 1 && foot - hy < 38 && Math.abs(cx - hx) < 15;
       b.img.alpha += ((behind ? .5 : 1) - b.img.alpha) * .25;
     }

@@ -47,7 +47,7 @@ class Night {
   }
   clear() {
     for (const f of this.foes) this.remove(f);
-    for (const s of this.shots) { s.img.destroy(); s.glow.destroy(); }
+    for (const s of this.shots) { s.img.destroy(); s.glow?.destroy(); }
     this.foes = []; this.shots = [];
   }
   // Kaldes, når man kommer ind i et område.
@@ -165,8 +165,10 @@ class Night {
     if (state.hp <= 0) this.faint();
   }
   // Man dør ikke, men taber halvdelen af sine materialer og vågner ved stencirklen næste morgen.
-  faint() {
+  faint(why = '') {
     const { state, scene } = this, lost = {};
+    if (this.fainting) return;
+    if (state.mode === 'hard') return this.die(why);
     this.fainting = true; Sound.play('faint');
     for (const k of ['wood', 'stone', 'crystal']) { lost[k] = Math.floor(state.bag[k] / 2); state.bag[k] -= lost[k]; }
     const old = this.pouch, some = lost.wood + lost.stone + lost.crystal > 0;
@@ -178,14 +180,21 @@ class Night {
     const wake = () => {
       if (!this.fainting) return scene.cameras.main.fadeIn(300); // en anden enhed har hentet en ny verden imens
       if (state.time >= NIGHT.dusk) state.day++;
-      state.time = 0; state.hp = 60; state.mana = Math.min(state.mana, 50);
+      state.time = 0; state.hp = 60; for (const k of ['food', 'water', 'rest']) state[k] = Math.max(state[k], 40); state.mana = Math.min(state.mana, 50);
       scene.travel('forest', World.START.x, World.START.y);
       this.fainting = false; this.phase = 'day'; this.draw(); scene.belt.changed();
-      this.say(some ? 'Du besvimede. Halvdelen af dine materialer ligger i en pose, hvor du faldt: ' + where : 'Du besvimede og vågnede ved stencirklen', 6000);
+      this.say(some ? `Du besvimede${why ? ' af ' + why : ''}. Halvdelen af dine materialer ligger i en pose, hvor du faldt: ` + where : `Du besvimede${why ? ' af ' + why : ''} og vågnede ved stencirklen`, 6000);
       scene.cameras.main.fadeIn(600);
     };
     // Gemmes først, når man er vågnet, så en genindlæsning ikke efterlader en figur uden liv.
     scene.cameras.main.fadeOut(700); scene.time.delayedCall(800, wake);
+  }
+  // På Hård er det slut, når man dør: verdenen bliver slettet med det samme.
+  die(why) {
+    const { state, scene } = this, day = state.day;
+    this.fainting = true; Sound.play('faint'); state.hp = 0; Save.touch();
+    scene.cameras.main.fadeOut(1200);
+    scene.time.delayedCall(1300, () => { if (!this.fainting) return scene.cameras.main.fadeIn(300); state.playing = false; scene.restore(null); Save.touch(); scene.cameras.main.fadeIn(600); scene.ended(day, why); });
   }
   leave(x, y, what, area) {
     const n = k => Math.max(0, Math.floor(+what[k] || 0));
@@ -193,32 +202,30 @@ class Night {
     this.showPouch();
   }
 
-  eat(k) {
-    const { state } = this, blue = k === 'blue', have = blue ? state.mana : state.hp, full = blue ? RULES.mana : NIGHT.hp;
-    if (!state.playing || this.fainting) return;
-    if (!state.bag[k]) return this.say(blue ? 'Du har ingen blå svampe. De giver mana' : 'Du har ingen røde svampe. De giver liv');
-    if (have > full - 1) return this.say(blue ? 'Din mana er fuld' : 'Du har fuldt liv');
-    state.bag[k]--; Sound.play('eat');
-    if (blue) state.mana = Math.min(full, have + NIGHT.eat); else state.hp = Math.min(full, have + NIGHT.eat);
-    this.scene.sparks[blue ? 'bitCrystal' : 'bitLeaf'].explode(10, state.x, state.y - 14);
-    this.draw(); this.scene.belt.changed();
-  }
-
   // Det omkring figuren, som Vækst kan få til at gro igen.
   stubs() {
     const { state, scene } = this;
-    return scene.near(state.x, state.y, NIGHT.growth).filter(t => t.gone && t.k.gives && ['wood', 'shroom'].includes(t.k.gives) && Math.hypot(t.x - state.x, t.y - state.y) < NIGHT.growth
+    return scene.near(state.x, state.y, NIGHT.growth).filter(t => t.gone && t.k.gives && ['wood', 'shroom', 'berry'].includes(t.k.gives) && Math.hypot(t.x - state.x, t.y - state.y) < NIGHT.growth
       && !(t.k.hw && Math.abs(t.x - state.x) < t.k.hw + 5 && Math.abs(t.y - state.y) < t.k.hh + 3) && !scene.builtOn(t));
   }
 
+  // Buen sigter selv efter det nærmeste, ellers skyder man ligeud.
+  shoot() {
+    const { state, scene } = this, a = this.nearest(170), b = scene.life.nearest(170), far = o => o ? Math.hypot(o.x - state.x, o.y - state.y) : 1e9, f = far(a) < far(b) ? a : b;
+    let dx = scene.look.x, dy = scene.look.y;
+    if (f) { const t = Math.min(.6, far(f) / 270); dx = f.x + (f.k?.meat ? f.vx * t : 0) - state.x; dy = f.y - 5 + (f.k?.meat ? f.vy * t : 0) - (state.y - 8); }
+    const m = Math.hypot(dx, dy) || 1;
+    scene.turn(dx, dy); Sound.play('shoot');
+    this.shots.push({ dmg: TOOLS.bow.shot, arrow: true, x: state.x + dx / m * 8, y: state.y - 8 + dy / m * 8, vx: dx / m * 270, vy: dy / m * 270, left: .72, img: scene.add.image(state.x, state.y - 8, 'dart').setDepth(4200).setRotation(Math.atan2(dy, dx)) });
+  }
   // Giver true, hvis besværgelsen blev brugt, så manaen kan trækkes.
   cast(k) {
     const { state, scene } = this;
     if (k === 'fire') {
-      const f = this.nearest(150), dx = f ? f.x - state.x : scene.look.x, dy = f ? f.y - 6 - (state.y - 8) : scene.look.y, m = Math.hypot(dx, dy) || 1;
+      const f = this.nearest(150) || scene.life.nearest(150), dx = f ? f.x - state.x : scene.look.x, dy = f ? f.y - 6 - (state.y - 8) : scene.look.y, m = Math.hypot(dx, dy) || 1;
       if (f) scene.turn(dx, dy);
       Sound.play('fire');
-      this.shots.push({ x: state.x + dx / m * 8, y: state.y - 8 + dy / m * 8, vx: dx / m * 190, vy: dy / m * 190, left: .95, img: scene.add.image(state.x, state.y - 8, 'flame').setDepth(4200), glow: scene.add.image(state.x, state.y - 8, 'glowFire').setBlendMode('ADD').setDepth(4150) });
+      this.shots.push({ dmg: 4, x: state.x + dx / m * 8, y: state.y - 8 + dy / m * 8, vx: dx / m * 190, vy: dy / m * 190, left: .95, img: scene.add.image(state.x, state.y - 8, 'flame').setDepth(4200), glow: scene.add.image(state.x, state.y - 8, 'glowFire').setBlendMode('ADD').setDepth(4150) });
       return true;
     }
     if (k === 'shield') {
@@ -248,16 +255,18 @@ class Night {
         if (this.phase === 'night' && phase === 'day') Sound.play('dawn');
         if (this.phase && phase === 'dusk') this.say('Det bliver mørkt. Find dine lamper eller dit hus', 4000);
         if (this.phase && phase === 'night') this.say('Natten er faldet på. Fjenderne ser længere nu', 4000);
-        if (this.phase === 'night' && phase === 'day') { this.say('Solen står op. Du klarede natten', 4000); this.settle(); Save.touch(); }
+        if (this.phase === 'night' && phase === 'day') { this.say('Solen står op. Du klarede natten', 4000); this.settle(); scene.life.settle(); Save.touch(); }
         this.phase = phase;
       }
       const deep = !!World.here.deep;
       Sound.mood(deep ? 'cave' : phase === 'night' ? 'night' : state.area === 'frost' ? 'frost' : 'day');
-      if (this.clock - this.hitAt > NIGHT.safe) state.hp = Math.min(NIGHT.hp, state.hp + NIGHT.heal * dt);
+      if (this.clock - this.hitAt > NIGHT.safe) state.hp = Math.min(NIGHT.hp, state.hp + NIGHT.heal * dt * scene.needs.heal);
       const shown = Math.ceil(state.hp) + '/' + state.day + (phase === 'day');
       if (shown !== this.shown) { this.shown = shown; this.draw(); }
       this.bubble = Math.max(0, this.bubble - dt);
       this.chill = Math.max(0, (this.chill || 0) - dt);
+      scene.needs.update(dt);
+      if (this.fainting) return;
       this.act(dt, deep ? 'night' : phase);
       const p = this.pouch;
       if (p && p.area === state.area && !this.fainting && Math.hypot(p.x - state.x, p.y - state.y) < 13) {
@@ -326,11 +335,13 @@ class Night {
     }
     this.shots = this.shots.filter(s => {
       s.left -= dt; s.x += s.vx * dt; s.y += s.vy * dt;
-      s.img.setPosition(s.x, s.y).setAngle(now360(s.left)); s.glow.setPosition(s.x, s.y);
+      s.img.setPosition(s.x, s.y); if (!s.arrow) s.img.setAngle(now360(s.left)); s.glow?.setPosition(s.x, s.y);
       const f = this.foes.find(f => !f.asleep && Math.hypot(f.x - s.x, f.y - 7 - s.y) < 13 + (f.reach || 0) / 2);
-      if (f) this.strike(f, 4, s.vx, s.vy);
-      if (!f && s.left > 0 && !scene.builder.solidAt(s.x, s.y + 6) && !scene.hits(s.x, s.y, t => t.k.hw && !t.gone && Math.abs(t.x - s.x) < t.k.hw && Math.abs(t.y - 4 - s.y) < 7)) return true;
-      scene.sparks.bitFire.explode(14, s.x, s.y); s.img.destroy(); s.glow.destroy();
+      if (f) this.strike(f, s.dmg, s.vx, s.vy);
+      const prey = !f && scene.life.at(s.x, s.y);
+      if (prey) scene.life.strike(prey, s.dmg);
+      if (!f && !prey && s.left > 0 && !scene.builder.solidAt(s.x, s.y + 6) && !scene.hits(s.x, s.y, t => t.k.hw && !t.gone && Math.abs(t.x - s.x) < t.k.hw && Math.abs(t.y - 4 - s.y) < 7)) return true;
+      scene.sparks[s.arrow ? 'bitWood' : 'bitFire'].explode(s.arrow ? 4 : 14, s.x, s.y); s.img.destroy(); s.glow?.destroy();
       return false;
     });
   }

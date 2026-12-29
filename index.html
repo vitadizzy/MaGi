@@ -17,6 +17,7 @@
   <div>
     <ul id="bag" aria-label="Din taske"></ul>
     <div id="bars"><div id="hp"><i></i><span></span></div><div id="mana"><i></i><span></span></div></div>
+    <div id="needs"><div data-k="food" role="img"><img alt=""><b><i></i></b></div><div data-k="water" role="img"><img alt=""><b><i></i></b></div><div data-k="rest" role="img"><img alt=""><b><i></i></b></div><span id="home" title="Du er hjemme" hidden><img alt="Du er hjemme"></span></div>
   </div>
   <p id="note" role="status"></p>
   <div id="clock"></div>
@@ -29,6 +30,7 @@
   <p id="ptitle"></p>
   <div id="pieces"></div>
 </section>
+<p id="hint" aria-hidden="true" hidden></p>
 <p id="toast" role="status" hidden></p>
 <button id="build" hidden></button>
 <button id="zoom" aria-label="Se mere eller mindre af verdenen" title="Se mere eller mindre (+ og −)" hidden><svg viewBox="0 0 16 16" width="24" height="24" shape-rendering="crispEdges"><path fill="currentColor" d="M4 1h5v1h2v2h1v5h-1v1h1v1h1v1h1v1h1v2h-2v-1h-1v-1h-1v-1h-1v-1H9v1H4v-1H2V9H1V4h1V2h2zM4 3v1H3v5h1v1h5V9h1V4H9V3zM5 6h3v1H5z"/></svg></button>
@@ -42,6 +44,7 @@
 <section id="pause" role="dialog" aria-modal="true" aria-label="Menu" hidden>
   <div id="pmain">
     <h2>Menu</h2>
+    <p id="pmode"></p>
     <button id="resume">Fortsæt</button>
     <button id="music"></button>
     <button id="sound"></button>
@@ -56,11 +59,20 @@
   </div>
 </section>
 
+<section id="dead" role="dialog" aria-modal="true" aria-label="Du døde" hidden>
+  <div><h2>Du døde</h2><p id="deadsay"></p><button id="newlife">Begynd en ny verden</button></div>
+</section>
+
 <main id="intro">
   <h1>Den magiske skov</h1>
-  <p class="keys">Gå med WASD eller piletasterne. Skift værktøj og magi med 1 til 6, og brug det med mellemrum. Tryk B for at bygge, og spis svampe med Q og R. Rul med musen, eller tryk + og −, for at se mere eller mindre af verdenen.</p>
+  <p class="keys">Gå med WASD eller piletasterne. Skift værktøj og magi med 1 til 7, og brug det med mellemrum. Tryk B for at bygge, og F for at spise. Rul med musen, eller tryk + og −, for at se mere eller mindre af verdenen.</p>
   <p class="taps">Træk med venstre tommel for at gå. Vælg værktøj eller magi, og brug det med den lyserøde knap. Tryk på Byg for at bygge, og på luppen for at se mere eller mindre.</p>
   <div id="old" hidden><p id="oldsay"></p><button id="oldyes">Ja, hent den</button><button id="oldno"></button></div>
+  <div id="mode" hidden>
+    <p>Hvordan vil du spille?</p>
+    <button id="normal"><b>Normal</b><span>Dør du, vågner du ved stencirklen og har tabt halvdelen af dine materialer</span></button>
+    <button id="hard"><b>Hård</b><span>Du har kun ét liv. Dør du, er verdenen væk</span></button>
+  </div>
   <button id="start" disabled>Indlæser…</button>
 </main>
 
@@ -71,6 +83,7 @@
 <script src="js/save.js"></script>
 <script src="js/sound.js"></script>
 <script src="js/life.js"></script>
+<script src="js/needs.js"></script>
 <script src="js/build.js"></script>
 <script src="js/night.js"></script>
 <script src="js/tools.js"></script>

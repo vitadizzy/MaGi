@@ -7,6 +7,7 @@ const TOOLS = {
   fire: { name: 'Ildkugle', cost: { crystal: 2 }, pause: 450, magic: 15, spell: true },
   shield: { name: 'Skjold', cost: { crystal: 4 }, pause: 600, magic: 30, spell: true },
   sprout: { name: 'Vækst', cost: { crystal: 3 }, pause: 800, magic: 35, spell: true },
+  bow: { name: 'Bue', cost: { wood: 5 }, pause: 750, shot: 2 },
 };
 const FITS = { wood: 'axe', stone: 'sledge', crystal: 'sledge' };
 
@@ -24,7 +25,7 @@ class Toolbelt {
     for (const b of this.row.children) b.onclick = () => { this.choose(b.dataset.k); b.blur(); };
     addEventListener('keydown', e => {
       if (!state.playing || document.body.classList.contains('building') || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-      const n = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
+      const n = /^(?:Digit|Numpad)([1-7])$/.exec(e.code);
       if (n) this.choose(Object.keys(TOOLS)[n[1] - 1]);
     });
   }
@@ -41,14 +42,14 @@ class Toolbelt {
       if (lack.length) return this.say(`${TOOLS[k].name} koster ${this.price(k)}${TOOLS[k].spell ? ' at lære' : ''}. Du mangler ${lack.join(' og ')}`, 3500);
       for (const [i, n] of Object.entries(TOOLS[k].cost)) state.bag[i] -= n;
       Sound.play(TOOLS[k].spell ? 'learn' : 'craft');
-      if (TOOLS[k].spell) { state.known[k] = true; this.say(TIPS[k], 5000); } else { state.tools[k] = RULES.life; this.say(`Du har lavet en ${TOOLS[k].name.toLowerCase()}`); }
+      if (TOOLS[k].spell) { state.known[k] = true; this.say(TIPS[k], 5000); } else { state.tools[k] = RULES.life; this.say(k === 'bow' ? 'Du har lavet en bue. Den rammer selv det nærmeste dyr eller væsen' : `Du har lavet en ${TOOLS[k].name.toLowerCase()}`, k === 'bow' ? 4500 : 2000); }
     }
     state.tool = k;
     this.changed();
   }
   // Hvorfor værktøjet i hånden ikke kan bruges på tingen, ellers en tom tekst.
   problem(gives) {
-    if (gives === 'shroom') return '';
+    if (gives === 'shroom' || gives === 'berry') return '';
     const k = this.fit(gives);
     if (!this.has(k)) return `Du har ingen ${TOOLS[k].name.toLowerCase()}. Den koster ${this.price(k)}, eller brug besværgelsen`;
     return k === 'wand' ? this.short(k) : '';
@@ -66,9 +67,9 @@ class Toolbelt {
     this.say(`Din ${TOOLS[k].name.toLowerCase()} gik i stykker`, 3000);
     this.changed();
   }
-  rest(dt) {
+  rest(dt, rate = 1) {
     const { state } = this, old = Math.floor(state.mana);
-    state.mana = Math.min(RULES.mana, state.mana + RULES.perSecond * dt);
+    state.mana = Math.min(RULES.mana, state.mana + RULES.perSecond * dt * rate);
     if (Math.floor(state.mana) !== old) this.drawMana();
   }
   drawMana() {
