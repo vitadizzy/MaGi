@@ -1,8 +1,8 @@
 // Al lyd laves i kode: korte effekter og en stille melodi, der følger stedet og tiden på døgnet.
 const Sound = (() => {
-  const KEY = 'magisk-skov-lyd';
-  let ctx, master, echo, noise, on = true, mood = 'day', next = 0, timer, walk = 0;
-  try { on = localStorage.getItem(KEY) !== 'fra'; } catch { /* husker bare ikke valget */ }
+  const KEY = 'magisk-skov-lyd', TUNE = 'magisk-skov-musik';
+  let ctx, master, band, tunes = true, echo, noise, on = true, mood = 'day', next = 0, timer, walk = 0;
+  try { on = localStorage.getItem(KEY) !== 'fra'; tunes = localStorage.getItem(TUNE) !== 'fra'; } catch { /* husker bare ikke valget */ }
 
   const init = () => {
     if (ctx) return;
@@ -10,6 +10,7 @@ const Sound = (() => {
     if (!A) return;
     ctx = new A();
     master = ctx.createGain(); master.gain.value = on ? .5 : 0; master.connect(ctx.destination);
+    band = ctx.createGain(); band.gain.value = tunes ? 1 : 0; band.connect(master); // musikken har sin egen styrke
     echo = ctx.createDelay(1); echo.delayTime.value = .38;
     const back = ctx.createGain(); back.gain.value = .35;
     echo.connect(back).connect(echo); echo.connect(master);
@@ -20,11 +21,11 @@ const Sound = (() => {
   const wake = () => { if (ctx?.state === 'suspended' && on && !document.hidden) ctx.resume().catch(() => {}); };
 
   // En tone, der glider fra f til g, og et sus gennem et filter.
-  const tone = (f, g, len, vol, type = 'square', at = 0, wet = 0) => {
+  const tone = (f, g, len, vol, type = 'square', at = 0, wet = 0, out = master) => {
     const t = ctx.currentTime + at, o = ctx.createOscillator(), v = ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, g), t + len);
     v.gain.setValueAtTime(.0001, t); v.gain.linearRampToValueAtTime(vol, t + .008); v.gain.exponentialRampToValueAtTime(.0001, t + len);
-    o.connect(v); v.connect(master); if (wet) v.connect(echo);
+    o.connect(v); v.connect(out); if (wet) v.connect(echo);
     o.start(t); o.stop(t + len + .02);
   };
   const hiss = (f, len, vol, type = 'bandpass', at = 0) => {
@@ -69,13 +70,13 @@ const Sound = (() => {
   };
   let spot = 3, count = 0;
   function music() {
-    if (!on || ctx.state !== 'running') { next = ctx.currentTime + .3; return; }
+    if (!on || !tunes || ctx.state !== 'running') { next = ctx.currentTime + .3; return; }
     while (next < ctx.currentTime + .4) {
       const m = MOODS[mood], at = next - ctx.currentTime;
-      if (count % 8 === 0) tone(m.notes[count % 16 ? 1 : 0] / 2, m.notes[count % 16 ? 1 : 0] / 2, m.beat * 6, m.vol * .9, 'sine', at);
+      if (count % 8 === 0) tone(m.notes[count % 16 ? 1 : 0] / 2, m.notes[count % 16 ? 1 : 0] / 2, m.beat * 6, m.vol * .9, 'sine', at, 0, band);
       if (Math.random() > m.rest) {
         spot = Math.max(0, Math.min(m.notes.length - 1, spot + Math.floor(Math.random() * 5) - 2));
-        tone(m.notes[spot], m.notes[spot], m.beat * 2.2, m.vol, m.type, at, 1);
+        tone(m.notes[spot], m.notes[spot], m.beat * 2.2, m.vol, m.type, at, 1, band);
       }
       if (mood === 'day' && Math.random() < .035) for (let i = 0; i < 3; i++) tone(2300 + Math.random() * 500, 2900, .07, .018, 'sine', at + i * .11);
       if (mood === 'night' && Math.random() < .3) for (let i = 0; i < 4; i++) tone(4100, 4000, .03, .01, 'sine', at + i * .06);
@@ -90,6 +91,12 @@ const Sound = (() => {
     start() { init(); wake(); },
     play(k) { if (ctx && on && ctx.state === 'running') FX[k]?.(); },
     mood(m) { if (m !== mood) { mood = m; count = 0; } },
+    get tunes() { return tunes; },
+    toggleTunes() {
+      tunes = !tunes; init(); wake();
+      band?.gain.setTargetAtTime(tunes ? 1 : 0, ctx.currentTime, .05);
+      try { localStorage.setItem(TUNE, tunes ? 'til' : 'fra'); } catch { /* valget gælder så kun nu */ }
+    },
     get on() { return on; }, get state() { return { mood, ctx: ctx?.state, count }; },
     toggle() {
       on = !on; init(); wake();

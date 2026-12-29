@@ -480,9 +480,11 @@
     }).join('');
     for (const k of ['blue', 'red']) { const b = $('bag').querySelector(`[data-k=${k}] button`); b.onclick = () => { scene().night.eat(k); b.blur(); }; }
     addEventListener('keydown', e => { if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && scene()?.night) { if (e.code === 'KeyQ') scene().night.eat('blue'); if (e.code === 'KeyR') scene().night.eat('red'); } });
-    const speaker = () => { $('sound').innerHTML = `<img alt="" src="${icon(Sound.on ? 'soundOn' : 'soundOff')}"><span>${Sound.on ? 'Slå lyden fra' : 'Slå lyden til'}</span>`; };
+    const speaker = () => { $('sound').innerHTML = `<img alt="" src="${icon(Sound.on ? 'soundOn' : 'soundOff')}"><span>${Sound.on ? 'Slå al lyd fra' : 'Slå lyden til'}</span>`;
+      $('music').innerHTML = `<img alt="" src="${icon(Sound.on && Sound.tunes ? 'musicOn' : 'musicOff')}"><span>${Sound.tunes ? 'Slå musikken fra' : 'Slå musikken til'}</span>`; $('music').disabled = !Sound.on; };
     speaker();
     $('sound').onclick = () => { Sound.toggle(); speaker(); };
+    $('music').onclick = () => { Sound.toggleTunes(); speaker(); };
     // Tættere på eller længere væk: knap, + og −, eller musehjulet.
     const setZoom = (dir, round) => {
       const cam = scene()?.cameras.main; if (!cam || !state.playing) return;
