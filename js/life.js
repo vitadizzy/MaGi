@@ -47,12 +47,14 @@ class Life {
     return best;
   }
   at(x, y) { return this.all.find(c => c.k && Math.abs(c.x - x) < (c.kind === 'deer' ? 12 : 9) && y > c.y - c.k.tall - 3 && y < c.y + 5); }
-  strike(c, n) {
+  // Dyr, som andre væsner fanger, tæller ikke som ens eget bytte. De kommer igen næste morgen.
+  strike(c, n, foe) {
     if (c.gone) return;
     const { scene, state } = this;
     c.hp -= n; Sound.play('hit'); scene.sparks.bitWood.explode(c.hp > 0 ? 5 : 12, c.x, c.y - 7);
     if (c.hp > 0) { c.scared = 5; c.wind = 4; c.img.setTint(0xffb0b0); scene.time.delayedCall(120, () => c.gone || c.img.clearTint()); return; }
     c.gone = true; c.img.destroy(); this.all = this.all.filter(o => o !== c);
+    if (foe) { scene.night.leaveLoot('pelt', c, 0); return; }
     ((this.hunted[state.area] ||= {})[c.kind] ||= []).push(state.day + state.time);
     for (let i = 0; i < c.k.meat; i++) scene.night.leaveLoot('meat', c, i);
     for (let i = 0; i < c.k.pelt; i++) scene.night.leaveLoot('pelt', c, c.k.meat + i);
@@ -69,7 +71,8 @@ class Life {
         c.img.setPosition(c.x + Math.sin(now / 1900 + c.p) * 40, c.y - 10 + Math.sin(now / 700 + c.p * 3) * 12).setDepth(4990).setTexture(c.tex + Math.floor(now / 130 + c.p) % 2);
         continue;
       }
-      const dx = c.x - state.x, dy = c.y - state.y, m = Math.hypot(dx, dy) || 1;
+      let dx = c.x - state.x, dy = c.y - state.y, m = Math.hypot(dx, dy) || 1;
+      for (const f of scene.night.foes) if (f.prey === c) { const h = Math.hypot(c.x - f.x, c.y - f.y) || 1; if (h < m && h < 62) { dx = c.x - f.x; dy = c.y - f.y; m = Math.min(h, c.k.fear - 1); } }
       c.scared = Math.max(0, (c.scared || 0) - dt);
       const scared = m < c.k.fear || c.scared > 0;
       // Dyr er hurtige, men bliver forpustede. Så kan man indhente dem.

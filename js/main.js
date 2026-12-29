@@ -133,7 +133,7 @@
       if (data?.mode === 'hard' && data.hp <= 0) data = null; // man døde på Hård, lige før siden blev lukket
       // Verdener fra før der var et valg fortsætter på Normal. En helt ny verden spørger.
       state.mode = !data || data.mode === null ? null : data.mode === 'hard' ? 'hard' : 'normal';
-      state.news = !data ? 0 : data.food === undefined ? 1 : data.warm === undefined ? 2 : 0;
+      state.news = !data ? 0 : data.food === undefined ? 1 : data.warm === undefined ? 2 : data.stash === undefined ? 3 : 0;
       // Skoven ligger yderst i det gemte, som den altid har gjort. De nye områder ligger under areas.
       state.areas = { forest: data, cave: data?.areas?.cave, frost: data?.areas?.frost };
       const area = Object.hasOwn(World.AREAS, data?.area ?? '') ? data.area : 'forest';
@@ -188,7 +188,7 @@
       const gone = new Map(Array.isArray(data?.gone) ? data.gone.map(g => String(g).split(':')) : []);
       for (const t of this.gather) { const at = +gone.get(t.x + ',' + t.y); if (at) this.clear(t, Math.min(at, Date.now())); }
       for (const l of Array.isArray(data?.loose) ? data.loose.slice(-MAX_LOOSE) : []) {
-        const m = /^(wood|stone|crystal|meat|pelt):(\d+),(\d+)$/.exec(l);
+        const m = /^(wood|stone|crystal|meat|pelt|berry|cooked):(\d+),(\d+)$/.exec(l);
         if (m) this.lay(m[1], +m[2], +m[3]);
       }
       this.builder.load(data?.built); this.builder.fill(data?.chests);
@@ -314,7 +314,7 @@
       }
       if (foe && TOOLS[tool].hurt && this.belt.has(tool)) {
         this.nextSwing = now + TOOLS[tool].pause; this.turn(foe.x - state.x, foe.y - state.y);
-        this.swing(tool, foe, () => { this.night.strike(foe, TOOLS[tool].hurt, foe.x - state.x, foe.y - state.y); this.belt.wear(tool); });
+        this.swing(tool, foe, () => { this.night.strike(foe, TOOLS[tool].hurt, foe.x - state.x, foe.y - state.y, tool); this.belt.wear(tool); });
         return;
       }
       const prey = TOOLS[tool].hurt && this.belt.has(tool) && this.life.nearest(28);
@@ -489,7 +489,7 @@
     state.playing = true;
     Sound.start();
     $('intro').hidden = true; $('hud').hidden = false; $('build').hidden = false; $('zoom').hidden = false; $('tools').hidden = false;
-    if (state.news) { scene().builder.say(state.news === 1 ? 'Nyt: Nu bliver du sulten, tørstig og træt, og du kan fryse. Hold øje med de nye bjælker' : 'Nyt: Nu kan du fryse og blive syg. Bjælken med flammen er din varme', 9000); state.news = 0; }
+    if (state.news) { scene().builder.say(state.news === 1 ? 'Nyt: Nu bliver du sulten, tørstig og træt, og du kan fryse. Hold øje med de nye bjælker' : state.news === 2 ? 'Nyt: Nu kan du fryse og blive syg. Bjælken med flammen er din varme' : 'Nyt: Væsnerne er blevet meget stærkere, og de har hver deres vaner. Pas på din mad, når goblinger er tæt på', 9000); state.news = 0; }
     else if (!state.tools.axe && !state.tools.sledge) scene().builder.say('Smadr et træ og en sten med magi, og lav så en økse', 7000);
     if (matchMedia('(pointer:coarse)').matches) Controls.showTouch();
     document.activeElement?.blur();

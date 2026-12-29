@@ -7,21 +7,24 @@ const NIGHT = {
   shield: 8, growth: 56,
 };
 // see: hvor langt de ser om dagen. leash: hvor langt de følger efter. shy: kun ude om natten og i hulen.
-// loot: [ting, mindst, højst, chance].
+// loot: [ting, mindst, højst, chance]. feels: hvor hårdt ild, pile, økse og hammer rammer. call: hvor langt deres kald om hjælp når.
+// rival: hvem de slås med. eats: hvad de jager. food: stjæler mad i stedet for at slå.
 const FOES = {
   slime: { hp: 4, hurt: 14, speed: 62, wait: 1.1, see: 120, leash: 260, shy: true, loot: [['crystal', 1, 1, .1]] },
   bat: { hp: 2, hurt: 8, speed: 58, wait: .9, see: 130, leash: 300, shy: true, flies: true, loot: [['crystal', 1, 1, .1]] },
   ghost: { hp: 3, hurt: 12, speed: 46, wait: 1.1, see: 130, leash: 300, shy: true, flies: true, chill: 2.5, loot: [['crystal', 1, 1, .1]] },
-  goblin: { hp: 4, hurt: 9, speed: 66, wait: .9, see: 105, leash: 240, tall: 16, loot: [['wood', 1, 2, 1], ['stone', 0, 1, 1]] },
-  orc: { hp: 10, hurt: 18, speed: 52, wait: 1.2, see: 115, leash: 230, reach: 8, tall: 32, heavy: .6, loot: [['wood', 1, 1, 1], ['stone', 1, 2, 1], ['crystal', 1, 1, .25]] },
-  troll: { hp: 28, hurt: 32, speed: 34, wait: 1.6, see: 100, leash: 180, reach: 18, tall: 48, heavy: .2, loot: [['crystal', 2, 2, 1], ['stone', 4, 4, 1]], fell: 'Trolden er faldet' },
-  golem: { hp: 24, hurt: 28, speed: 36, wait: 1.4, see: 130, leash: 150, reach: 18, tall: 38, heavy: .25, loot: [['crystal', 3, 3, 1]], fell: 'Golemmen er faldet' },
+  goblin: { hp: 10, hurt: 10, speed: 68, call: 340, rival: ['orc', 'troll'], eats: ['hare'], thief: true, wait: .9, see: 105, leash: 240, tall: 16, loot: [['wood', 1, 2, 1], ['stone', 0, 1, 1]] },
+  orc: { hp: 30, hurt: 22, speed: 58, call: 440, rival: ['goblin', 'troll'], eats: ['deer', 'hare'], pack: true, feels: { bow: .6 }, wait: 1.2, see: 125, leash: 280, reach: 8, tall: 32, heavy: .6, loot: [['wood', 1, 1, 1], ['stone', 1, 2, 1], ['crystal', 1, 1, .4], ['pelt', 1, 1, .5]] },
+  troll: { hp: 90, hurt: 40, speed: 38, wait: 1.6, see: 100, leash: 150, rival: ['goblin', 'orc'], guard: true, feels: { fire: 1.5, bow: .4 }, reach: 18, tall: 48, heavy: .2, loot: [['crystal', 4, 4, 1], ['stone', 5, 5, 1]], fell: 'Trolden er faldet' },
+  golem: { hp: 70, hurt: 34, guard: true, feels: { sledge: 2, bow: .3, axe: .5 }, speed: 36, wait: 1.4, see: 130, leash: 150, reach: 18, tall: 38, heavy: .25, loot: [['crystal', 5, 5, 1]], fell: 'Golemmen er faldet' },
 };
+// eat: hvor længe de er mætte efter at have stjålet eller fanget noget. heal: del af livet pr. sekund, når de har fået ro.
+const WILDS = { chase: 25, range: 300, run: 82, full: 90, heal: .03, rock: { hurt: 22, speed: 135, from: 55, to: 210, wait: 2.6 } };
 const STEPS = { bat: 9, ghost: 4, golem: 3, goblin: 7, orc: 5, troll: 3 };
 
 class Night {
   constructor(scene, state, say, calm) {
-    Object.assign(this, { scene, state, say, calm, foes: [], shots: [], pouch: null, bubble: 0, hitAt: -99, clock: 0, dead: {}, fainting: false, phase: '' });
+    Object.assign(this, { scene, state, say, calm, foes: [], shots: [], rocks: [], stash: {}, pouch: null, bubble: 0, hitAt: -99, clock: 0, dead: {}, fainting: false, phase: '' });
     const $ = id => document.getElementById(id);
     this.ui = { hp: $('hp'), clock: $('clock') };
     this.dark = scene.add.rectangle(0, 0, World.W, World.H, 0x120f3a).setOrigin(0).setDepth(3900).setAlpha(0);
@@ -43,12 +46,16 @@ class Night {
     this.dead = {};
     for (const [id, day] of Object.entries(data?.dead || {})) if (/^[a-z]+:[a-z0-9.]+$/.test(id) && day > 0) this.dead[id] = Math.min(state.day, Math.floor(day));
     if (data?.golem > 0) this.dead['cave:golem'] ??= Math.min(state.day, Math.floor(data.golem));
+    // Det, goblingerne har stjålet og stadig har på sig.
+    this.stash = {};
+    for (const [id, o] of Object.entries(data?.stash || {})) if (/^[a-z]+:[a-z0-9.]+$/.test(id)) { const has = Object.fromEntries(Object.keys(FRESH).map(k => [k, Math.min(99, Math.floor(+o?.[k] || 0))]).filter(([, n]) => n > 0)); if (Object.keys(has).length) this.stash[id] = has; }
     this.draw();
   }
   clear() {
     for (const f of this.foes) this.remove(f);
     for (const s of this.shots) { s.img.destroy(); s.glow?.destroy(); }
-    this.foes = []; this.shots = [];
+    for (const r of this.rocks) r.img.destroy();
+    this.foes = []; this.shots = []; this.rocks = [];
   }
   // Kaldes, når man kommer ind i et område.
   enter() {
@@ -79,7 +86,7 @@ class Night {
   }
   save() {
     const { hp, time, day } = this.state, p = this.pouch;
-    return { hp: Math.ceil(hp), time: Math.round(time * 1e4) / 1e4, day, dead: { ...this.dead }, pouch: p && { area: p.area, x: p.x, y: p.y, wood: p.wood, stone: p.stone, crystal: p.crystal } };
+    return { hp: Math.ceil(hp), time: Math.round(time * 1e4) / 1e4, day, stash: { ...this.stash }, dead: { ...this.dead }, pouch: p && { area: p.area, x: p.x, y: p.y, wood: p.wood, stone: p.stone, crystal: p.crystal } };
   }
   draw() {
     const { hp, time, day } = this.state, h = Math.ceil(hp), night = time >= NIGHT.dusk && time < NIGHT.dawn;
@@ -110,33 +117,61 @@ class Night {
   }
 
   spawn(kind, x, y, home = { x, y }) {
-    const s = this.scene, k = FOES[kind], f = { kind, k, ...k, most: k.hp, id: home.id, camp: home.camp, home: { x: home.x, y: home.y }, x, y, vx: 0, vy: 0, age: Math.random() * 3, cool: 0, angry: 0, stuck: 0, aside: 0, rest: Math.random() * 3 };
+    const s = this.scene, k = FOES[kind], f = { kind, k, ...k, rival: null, most: k.hp, id: home.id, camp: home.camp, home: { x: home.x, y: home.y }, x, y, vx: 0, vy: 0, age: Math.random() * 3, cool: 0, angry: 0, stuck: 0, aside: 0, rest: Math.random() * 3 };
     f.img = s.add.image(x, y, kind + '0').setOrigin(.5, k.tall > 30 ? .92 : 1).setAlpha(k.shy ? 0 : 1).setDepth(y);
     f.glow = k.shy || kind === 'golem' ? s.add.image(x, y, 'glowPink').setBlendMode('ADD').setDepth(4000).setScale(.28).setAlpha(0) : null;
+    f.hunger = 15 + Math.random() * 100; f.think = Math.random() * .3; f.throws = 1;
+    if (this.stash[f.id]) this.carry(f, this.stash[f.id]);
     this.foes.push(f);
     return f;
   }
-  remove(f) { f.img.destroy(); f.glow?.destroy(); f.gone = true; }
+  // Lægger noget i goblingens sæk, som man kan se på ryggen af den.
+  carry(f, what) { f.sack = what; if (f.id) this.stash[f.id] = what; f.pouch ||= this.scene.add.image(f.x, f.y, 'pouch').setScale(.7); }
+  // En goblin snupper noget af maden og stikker af hjem med den.
+  steal(f) {
+    const { state, scene } = this, k = ['cooked', 'meat', 'berry'].find(k => state.bag[k] > 0);
+    if (!k || f.sack || this.bubble > 0) return false;
+    const n = Math.min(state.bag[k], k === 'berry' ? 4 : 2);
+    state.bag[k] -= n; f.cool = .3; f.flee = true; f.angry = 0;
+    this.carry(f, { [k]: n });
+    Sound.play('steal'); this.say(`Goblinen stjal ${n} ${{ cooked: 'stegt kød', meat: 'råt kød', berry: 'bær' }[k]}. Fang den, før den når hjem`, 4000);
+    scene.belt.changed();
+    return true;
+  }
+  // Kalder på alle af samme slags, der er tæt nok på til at høre det.
+  shout(f) {
+    if (!f.k.call || f.called > 0) return;
+    f.called = 20; f.ring = .8; Sound.play(f.kind === 'orc' ? 'horn' : 'yelp');
+    let came = 0;
+    for (const o of this.foes) if (o !== f && o.kind === f.kind && !o.sack && Math.hypot(o.x - f.x, o.y - f.y) < f.k.call) { o.angry = Math.max(o.angry, 14); o.back = false; o.prey = null; if (o.camp !== f.camp) came++; }
+    if (came) this.say(f.kind === 'orc' ? 'Orken blæser i sit horn. Flere er på vej' : 'Goblinen hyler om hjælp. Flere er på vej', 3500);
+  }
+  remove(f) { f.pouch?.destroy(); f.pouch = null; f.img.destroy(); f.glow?.destroy(); f.gone = true; }
   nearest(range) {
     let best = null, d = range;
     for (const f of this.foes) { if (f.asleep) continue; const m = Math.hypot(f.x - this.state.x, f.y - this.state.y); if (m < d) { d = m; best = f; } }
     return best;
   }
-  strike(f, n, dx, dy) {
+  strike(f, n, dx, dy, by = '') {
     if (f.gone) return;
+    n *= f.k?.feels?.[by] ?? 1;
     const m = Math.hypot(dx, dy) || 1, heavy = f.heavy || 1;
     f.hp -= n; f.vx = dx / m * 150 * heavy; f.vy = dy / m * 150 * heavy; f.cool = Math.max(f.cool, .4 * heavy);
-    this.rouse(f, 7);
+    if (by !== 'foe') { this.rouse(f, f.k?.guard ? 9 : 12); if (f.hp > 0) this.shout(f); }
     Sound.play('hit'); f.img.setTint(0xffb0b0); this.scene.time.delayedCall(120, () => f.gone || f.img.clearTint());
     this.scene.sparks.bitDark.explode(f.hp > 0 ? 6 : 20, f.x, f.y - 7);
+    if (by === 'bow' && f.k?.feels?.bow && !this.hinted?.[f.kind]) { (this.hinted ||= {})[f.kind] = 1; this.say(f.kind === 'troll' ? 'Pilene preller næsten af trolden. Ild gør mere ondt på den' : f.kind === 'golem' ? 'Pile bider ikke på sten. Prøv en hammer' : 'Orkens rustning tager noget af slaget', 4000); }
     if (f.hp > 0) return;
     this.remove(f);
     this.foes = this.foes.filter(o => o !== f);
-    if (f.id) this.dead[f.id] = this.state.day;
+    // Falder den for en rival, er der en ny i lejren efter tre dage.
+    if (f.id) this.dead[f.id] = Math.max(1, this.state.day - (by === 'foe' ? NIGHT.back - 3 : 0));
     let i = 0;
+    for (const [k, n] of Object.entries(f.sack || {})) for (let c = 0; c < n; c++) this.leaveLoot(k, f, i++);
+    if (f.id) delete this.stash[f.id];
     for (const [item, lo, hi, chance] of f.loot) if (Math.random() < chance) for (let c = lo + Math.floor(Math.random() * (hi - lo + 1)); c > 0; c--) this.leaveLoot(item, f, i++);
     const last = f.camp !== undefined && !this.foes.some(o => o.camp === f.camp);
-    if (f.fell || last) { Sound.play('learn'); this.say(`${f.fell || 'Lejren er ryddet'}. Der går mindst ${NIGHT.back} dage, før her bor nogen igen`, 5000); }
+    if ((f.fell || last) && by !== 'foe') { Sound.play('learn'); this.say(`${f.fell || 'Lejren er ryddet'}. Der går mindst ${NIGHT.back} dage, før her bor nogen igen`, 5000); }
     Save.touch();
   }
   leaveLoot(item, f, i) {
@@ -151,9 +186,10 @@ class Night {
   }
 
   hurt(f) {
+    if (f.thief && this.steal(f)) return;
     const { state } = this, dx = state.x - f.x, dy = state.y - f.y, m = Math.hypot(dx, dy) || 1;
     f.cool = f.wait; f.vx = -dx / m * 90; f.vy = -dy / m * 90;
-    if (this.bubble > 0) { this.strike(f, 1, -dx, -dy); return; }
+    if (this.bubble > 0) { if (f.img) this.strike(f, 1, -dx, -dy); return; }
     if (this.clock - this.hitAt < .8) return;
     this.hitAt = this.clock;
     state.hp = Math.max(0, state.hp - f.hurt); Sound.play('hurt');
@@ -281,9 +317,75 @@ class Night {
     this.shell.setVisible(this.bubble > 0).setPosition(state.x, state.y - 10).setAlpha(this.bubble < 2 && !this.calm ? .35 + Math.abs(Math.sin(now / 120)) * .5 : .85);
   }
 
+  // Hvad et væsen finder på, når det ikke har travlt med troldmanden: slås med en rival, jage et dyr eller tage mad, der ligger.
+  plan(f, m, dt, see) {
+    const { scene, state } = this, far = o => Math.hypot(o.x - f.x, o.y - f.y);
+    if (f.rival && (f.rival.gone || f.rival.asleep || f.flee || far(f.rival) > 170 || Math.hypot(f.rival.x - f.home.x, f.rival.y - f.home.y) > f.leash * 1.6 && !f.raid)) f.rival = null;
+    if (f.raid && ((f.raid.left -= dt) <= 0 || far(f.raid) < 45 || f.angry > 0 || f.hunts)) f.raid = null;
+    if (f.prey && (f.prey.gone || (f.chase -= dt) <= 0 || Math.hypot(f.x - f.home.x, f.y - f.home.y) > WILDS.range * 1.7)) { f.prey = null; f.hunger = 60 + Math.random() * 90; }
+    if (f.rival) {
+      if (far(f.rival) < 19 + ((f.reach || 0) + (f.rival.reach || 0)) / 2 && f.cool <= 0) { f.cool = f.wait; const o = f.rival; o.rival ||= f.flee ? null : f; this.strike(o, f.hurt * .22, o.x - f.x, o.y - f.y, 'foe'); }
+      return;
+    }
+    if (f.prey && far(f.prey) < 16 + (f.reach || 0) / 2 && f.cool <= 0) { f.cool = .6; const c = f.prey; scene.life.strike(c, 4, true); if (c.gone) for (const o of this.foes) if (o.prey === c || o === f) { o.prey = null; o.hunger = 150 + Math.random() * 150; o.full = 25; } }
+    if ((f.think -= dt) > 0) return;
+    f.think = .3;
+    if (f.flee || f.back || !f.k.rival) return;
+    let best = null, d = Math.min(see, 130);
+    for (const o of this.foes) if (!o.asleep && f.k.rival.includes(o.kind) && far(o) < d) { d = far(o); best = o; }
+    if (best && (d < m || !f.hunts)) { f.rival = best; f.prey = null; f.seen = .7; this.rouse2(f, best); return; }
+    if (f.hunts || f.angry > 0 || f.prey || f.sack) return;
+    if (f.thief) {
+      const l = scene.loose.find(l => !l.fly && FRESH[l.item] && Math.hypot(l.x - f.x, l.y - f.y) < 130);
+      if (l) {
+        if (Math.hypot(l.x - f.x, l.y - f.y) > 12) { f.go = Math.atan2(l.y - f.y, l.x - f.x); f.rest = .5; f.eager = .5; }
+        else { l.s.destroy(); scene.loose = scene.loose.filter(o => o !== l); this.carry(f, { [l.item]: 1 }); f.flee = true; }
+        return;
+      }
+    }
+    if (f.raid) return;
+    // En gang imellem drager en orklejr på togt mod en goblinlejr i nærheden.
+    if (f.k.pack && f.camp !== undefined && (f.raids = (f.raids ?? 60 + Math.random() * 240) - .3) <= 0) {
+      const pack = this.foes.filter(o => o.camp === f.camp && !o.gone), goal = this.foes.filter(o => o.kind === 'goblin' && !o.asleep && Math.hypot(o.home.x - f.home.x, o.home.y - f.home.y) < 950).sort((a, b) => Math.hypot(a.home.x - f.home.x, a.home.y - f.home.y) - Math.hypot(b.home.x - f.home.x, b.home.y - f.home.y))[0];
+      for (const o of pack) { o.raids = 300 + Math.random() * 300; if (goal && pack.length > 1 && !o.hunts && !o.rival) { o.raid = { ...goal.home, left: 45 }; o.prey = null; } }
+      if (goal && pack.length > 1 && m < 550) { Sound.play('horn'); this.say('Orkerne drager på togt mod goblingerne', 4000); }
+      return;
+    }
+    if ((f.hunger -= .3) > 0 || !f.k.eats) return;
+    f.hunger = 20;
+    let prey = null, r = WILDS.range;
+    for (const c of scene.life.all) if (f.k.eats.includes(c.kind) && Math.hypot(c.x - f.home.x, c.y - f.home.y) < WILDS.range && far(c) < r) { r = far(c); prey = c; }
+    if (prey) for (const o of this.foes) if (o === f || (f.k.pack && o.camp === f.camp && !o.hunts && !o.rival)) { o.prey = prey; o.chase = WILDS.chase; }
+  }
+  // Slås den ene, hjælper resten af lejren.
+  rouse2(f, rival) { for (const o of this.foes) if (o !== f && f.camp !== undefined && o.camp === f.camp && !o.rival && !o.flee && !o.hunts && Math.hypot(o.x - f.x, o.y - f.y) < 140) { o.rival = rival; o.prey = null; } }
+  // Orker går til angreb samlet: den første venter på de andre, og så kommer de fra hver sin side.
+  flank(f, dx, dy, m, v, dt) {
+    const pack = this.foes.filter(o => o.camp === f.camp && o.k.pack && !o.gone && f.camp !== undefined && (o === f || (o.hunts && Math.hypot(o.x - this.state.x, o.y - this.state.y) < 320)));
+    const i = pack.indexOf(f), n = pack.length;
+    if (n < 2) return [Math.atan2(dy, dx), v];
+    if (pack.every(o => Math.hypot(o.x - this.state.x, o.y - this.state.y) < 105) || m < 55) f.charge = 4;
+    f.charge = Math.max(0, (f.charge || 0) - dt);
+    if (f.charge > 0 && m < 45) return [Math.atan2(dy, dx), v * 1.15];
+    const lead = pack[0], base = Math.atan2(lead.y - this.state.y, lead.x - this.state.x), at = base + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (6.28 / Math.max(3, n)), r = f.charge > 0 ? 20 : 80;
+    const gx = this.state.x + Math.cos(at) * r - f.x, gy = this.state.y + Math.sin(at) * r - f.y;
+    return [Math.atan2(gy, gx), Math.hypot(gx, gy) < 8 ? 0 : f.charge > 0 ? v * 1.25 : v * 1.1];
+  }
+  // Trolden bliver ved sit, men kaster med sten, hvis man bliver stående og skyder på den.
+  throwing(f, dx, dy, m, dt) {
+    const R = WILDS.rock;
+    if (m < R.from || m > R.to || this.rocks.length > 6) return false;
+    if ((f.throws -= dt) > 0) return true;
+    f.throws = R.wait; f.cool = Math.max(f.cool, .5); Sound.play('throw');
+    const { scene, state } = this, a = Math.atan2(dy, dx) + (Math.random() - .5) * .12, all = Math.min(1.7, (m + 30) / R.speed);
+    this.rocks.push({ x: f.x, y: f.y - 2, vx: Math.cos(a) * R.speed, vy: Math.sin(a) * R.speed, left: all, all, img: scene.add.image(f.x, f.y - 20, 'item_stone') });
+    return true;
+  }
+
   act(dt, phase) {
     const { state, scene } = this, night = phase === 'night', g = this.marks.clear();
     for (const f of [...this.foes]) {
+      if (f.gone) continue; // faldet for en rival tidligere i samme omgang
       const dx = state.x - f.x, dy = state.y - f.y, m = Math.hypot(dx, dy) || 1;
       if (f.shy) {
         f.img.alpha = Math.max(0, Math.min(1, f.img.alpha + (night ? 2 : -1.2) * dt));
@@ -292,24 +394,39 @@ class Night {
       }
       const hx = f.home.x - f.x, hy = f.home.y - f.y, away = Math.hypot(hx, hy);
       if (m > 800 && away < 60) continue; // for langt væk til at betyde noget
+      f.called = Math.max(0, (f.called || 0) - dt); f.full = Math.max(0, (f.full || 0) - dt);
       f.age += dt; f.cool = Math.max(0, f.cool - dt); f.angry = Math.max(0, f.angry - dt);
 
       // Jagt, når man er tæt nok på, og gå hjem, når man er løbet for langt.
-      const see = f.see * (night ? 1.5 : 1) * (f.hunts ? 1.6 : 1), leash = f.leash * (night ? 1.4 : 1) * (f.angry ? 1.5 : 1);
-      if (away > leash) f.back = true; else if (away < 40) f.back = false;
-      const hunts = !f.back && (f.angry > 0 || m < see);
-      if (hunts && !f.hunts) { f.seen = .7; this.rouse(f, Math.max(f.angry, 2)); }
+      const see = f.see * (night ? 1.5 : f.kind === 'troll' ? .8 : 1) * (f.hunts ? 1.6 : 1), leash = f.leash * (night ? 1.4 : 1) * (f.angry ? 1.5 : 1);
+      if (away > leash && !f.raid && !f.rival) f.back = true; else if (away < 40) f.back = false;
+      // En tyv med byttet på sig løber hjem. En goblin, der er ved at dø, flygter også.
+      if (f.thief) {
+        if (!f.flee && !f.sack && f.hp < f.most * .4 && (f.angry > 0 || f.rival) && !f.fled) { f.flee = true; f.fled = true; }
+        if (f.flee && away < 26) { f.flee = false; f.angry = 0; f.full = WILDS.full; }
+        if (f.hp >= f.most) f.fled = false;
+      }
+      this.plan(f, m, dt, see);
+      const hunts = !f.back && !f.flee && !f.rival && (f.angry > 0 || (m < see && !(f.full > 0)));
+      if (hunts) f.prey = null;
+      if (hunts && !f.hunts) { f.seen = .7; this.rouse(f, Math.max(f.angry, f.k.pack ? 5 : 2)); if (f.k.guard) Sound.play('roar'); }
       f.hunts = hunts; f.seen = Math.max(0, (f.seen || 0) - dt);
-      if (!hunts && f.angry <= 0 && f.hp < f.most) f.hp = Math.min(f.most, f.hp + dt * .7);
+      if (!hunts && f.angry <= 0 && f.hp < f.most) f.hp = Math.min(f.most, f.hp + dt * Math.max(.7, f.most * WILDS.heal));
 
       const hop = f.age % .9;
       let v = f.speed, a;
-      if (hunts) a = Math.atan2(dy, dx) + (f.kind === 'bat' ? Math.sin(f.age * 3) * .7 : 0);
+      let face = hunts ? dx : 0;
+      if (f.flee) { a = Math.atan2(hy, hx); v = WILDS.run; }
+      else if (f.rival) { const o = f.rival; a = Math.atan2(o.y - f.y, o.x - f.x); face = o.x - f.x; if (Math.hypot(o.x - f.x, o.y - f.y) < 15 + ((f.reach || 0) + (o.reach || 0)) / 2) v = 0; }
+      else if (hunts && f.k.pack) [a, v] = this.flank(f, dx, dy, m, v, dt);
+      else if (hunts) a = Math.atan2(dy, dx) + (f.kind === 'bat' ? Math.sin(f.age * 3) * .7 : 0);
+      else if (f.prey) { a = Math.atan2(f.prey.y - f.y, f.prey.x - f.x); face = f.prey.x - f.x; v = WILDS.run; }
+      else if (f.raid) { a = Math.atan2(f.raid.y - f.y, f.raid.x - f.x); }
       else if (f.back || away > 60) { a = Math.atan2(hy, hx); v *= .8; }
       else {
         f.rest -= dt;
         if (f.rest < 0) { f.go = f.go === undefined && Math.random() * 6.28 || undefined; f.rest = f.go === undefined ? 1.5 + Math.random() * 4 : .6 + Math.random(); if (f.go !== undefined && away > 34) f.go = Math.atan2(hy, hx); }
-        a = f.go ?? 0; v *= f.go === undefined ? 0 : .4;
+        a = f.go ?? 0; v *= f.go === undefined ? 0 : f.eager > 0 ? 1 : .4; f.eager = Math.max(0, (f.eager || 0) - dt);
       }
       if (f.kind === 'slime') v *= hop < .5 ? 1.5 : 0;
       if (f.cool > 0 || (hunts && m < 7)) v = 0;
@@ -327,18 +444,31 @@ class Night {
 
       const lift = f.kind === 'ghost' ? 4 + Math.sin(f.age * 3) * 2 : f.kind === 'bat' ? 9 + Math.sin(f.age * 5) * 2 : f.kind === 'slime' && hop < .5 && v ? Math.sin(hop / .5 * Math.PI) * 7 : 0;
       const frame = f.kind === 'slime' ? +(lift > 1) : v || f.flies ? Math.floor(f.age * STEPS[f.kind]) % 2 : 0;
-      f.img.setTexture(f.kind + frame).setPosition(f.x, f.y - lift).setDepth(f.y).setFlipX(hunts ? dx < 0 : Math.cos(a) < 0);
+      f.img.setTexture(f.kind + frame).setPosition(f.x, f.y - lift).setDepth(f.y).setFlipX(face ? face < 0 : Math.cos(a) < 0);
+      f.pouch?.setPosition(f.x - (f.img.flipX ? -6 : 6), f.y - lift - 9).setDepth(f.y - .5);
+      if (f.ring > 0) { f.ring -= dt; g.lineStyle(2, 0xffd86b, f.ring).strokeCircle(f.x, f.y - 10, 14 + (.8 - f.ring) * 90); }
+      if (hunts && f.kind === 'troll' && !this.throwing(f, dx, dy, m, dt)) f.throws = Math.max(f.throws, .8);
       f.glow?.setPosition(f.x, f.y - lift - (f.kind === 'golem' ? 21 : 7)).setAlpha(f.img.alpha);
       const top = Math.round(f.y - lift - (f.tall || 14) - 5), x = Math.round(f.x);
       if (f.hp < f.most && !f.asleep) { const w = f.most > 12 ? 24 : 14; g.fillStyle(0x0c211f).fillRect(x - w / 2 - 1, top - 1, w + 2, 4).fillStyle(0xff8a86).fillRect(x - w / 2, top, Math.max(1, Math.round(w * f.hp / f.most)), 2); }
       if (f.seen > 0 && !f.asleep) g.fillStyle(0x0c211f).fillRect(x - 2, top - 13, 4, 11).fillStyle(0xffd86b).fillRect(x - 1, top - 12, 2, 5).fillRect(x - 1, top - 5, 2, 2);
-      if (m < (this.bubble > 0 ? 20 : 11) + (f.reach || 0) / 2 && f.cool <= 0 && f.img.alpha > .8) { this.hurt(f); if (this.fainting) return; }
+      if (m < (this.bubble > 0 ? 20 : 11) + (f.reach || 0) / 2 && f.cool <= 0 && f.img.alpha > .8 && !f.flee && !(f.full > 0 && f.angry <= 0) && !f.rival) { this.hurt(f); if (this.fainting) return; }
     }
+    this.rocks = this.rocks.filter(r => {
+      r.left -= dt; r.x += r.vx * dt; r.y += r.vy * dt;
+      r.img.setPosition(r.x, r.y - 8 - Math.sin(Math.max(0, r.left / r.all) * Math.PI) * 14).setAngle(r.left * 500).setDepth(r.y + 4);
+      const hit = Math.hypot(r.x - state.x, r.y - state.y) < 10;
+      if (hit) this.hurt({ x: r.x - r.vx, y: r.y - r.vy, hurt: WILDS.rock.hurt, wait: 0, k: {} });
+      if (!hit && r.left > 0 && !scene.builder.solidAt(r.x, r.y) && !scene.hits(r.x, r.y, t => t.k.hw && !t.gone && Math.abs(t.x - r.x) < t.k.hw && Math.abs(t.y - r.y) < 5)) return true;
+      scene.sparks.bitStone.explode(8, r.x, r.y - 4); Sound.play('place'); r.img.destroy();
+      return false;
+    });
+    if (this.fainting) return;
     this.shots = this.shots.filter(s => {
       s.left -= dt; s.x += s.vx * dt; s.y += s.vy * dt;
       s.img.setPosition(s.x, s.y); if (!s.arrow) s.img.setAngle(now360(s.left)); s.glow?.setPosition(s.x, s.y);
       const f = this.foes.find(f => !f.asleep && Math.hypot(f.x - s.x, f.y - 7 - s.y) < 13 + (f.reach || 0) / 2);
-      if (f) this.strike(f, s.dmg, s.vx, s.vy);
+      if (f) this.strike(f, s.dmg, s.vx, s.vy, s.arrow ? 'bow' : 'fire');
       const prey = !f && scene.life.at(s.x, s.y);
       if (prey) scene.life.strike(prey, s.dmg);
       if (!f && !prey && s.left > 0 && !scene.builder.solidAt(s.x, s.y + 6) && !scene.hits(s.x, s.y, t => t.k.hw && !t.gone && Math.abs(t.x - s.x) < t.k.hw && Math.abs(t.y - 4 - s.y) < 7)) return true;
