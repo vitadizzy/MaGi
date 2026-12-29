@@ -1,0 +1,338 @@
+// Dag og nat, liv, fjender og de tre kampbesværgelser. Tallene i NIGHT styrer, hvor farligt det er.
+const NIGHT = {
+  day: 480, dusk: .6, dark: .68, dawn: .92,          // et døgn i sekunder, og hvornår det skifter
+  hp: 100, heal: .15, safe: 10,                       // liv pr. sekund, når man ikke er blevet ramt i 10 sekunder
+  back: 7,                                            // så mange dage går der, før nogen flytter ind, hvor man har dræbt en fjende
+  light: 44, eat: 25,                                 // lampernes trygge cirkel i pixels, og hvad en svamp giver
+  shield: 8, growth: 56,
+};
+// see: hvor langt de ser om dagen. leash: hvor langt de følger efter. shy: kun ude om natten og i hulen.
+// loot: [ting, mindst, højst, chance].
+const FOES = {
+  slime: { hp: 4, hurt: 14, speed: 62, wait: 1.1, see: 120, leash: 260, shy: true, loot: [['crystal', 1, 1, .1]] },
+  bat: { hp: 2, hurt: 8, speed: 58, wait: .9, see: 130, leash: 300, shy: true, flies: true, loot: [['crystal', 1, 1, .1]] },
+  ghost: { hp: 3, hurt: 12, speed: 46, wait: 1.1, see: 130, leash: 300, shy: true, flies: true, chill: 2.5, loot: [['crystal', 1, 1, .1]] },
+  goblin: { hp: 4, hurt: 9, speed: 66, wait: .9, see: 105, leash: 240, tall: 16, loot: [['wood', 1, 2, 1], ['stone', 0, 1, 1]] },
+  orc: { hp: 10, hurt: 18, speed: 52, wait: 1.2, see: 115, leash: 230, reach: 8, tall: 32, heavy: .6, loot: [['wood', 1, 1, 1], ['stone', 1, 2, 1], ['crystal', 1, 1, .25]] },
+  troll: { hp: 28, hurt: 32, speed: 34, wait: 1.6, see: 100, leash: 180, reach: 18, tall: 48, heavy: .2, loot: [['crystal', 2, 2, 1], ['stone', 4, 4, 1]], fell: 'Trolden er faldet' },
+  golem: { hp: 24, hurt: 28, speed: 36, wait: 1.4, see: 130, leash: 150, reach: 18, tall: 38, heavy: .25, loot: [['crystal', 3, 3, 1]], fell: 'Golemmen er faldet' },
+};
+const STEPS = { bat: 9, ghost: 4, golem: 3, goblin: 7, orc: 5, troll: 3 };
+
+class Night {
+  constructor(scene, state, say, calm) {
+    Object.assign(this, { scene, state, say, calm, foes: [], shots: [], pouch: null, bubble: 0, hitAt: -99, clock: 0, dead: {}, fainting: false, phase: '' });
+    const $ = id => document.getElementById(id);
+    this.ui = { hp: $('hp'), clock: $('clock') };
+    this.dark = scene.add.rectangle(0, 0, World.W, World.H, 0x120f3a).setOrigin(0).setDepth(3900).setAlpha(0);
+    this.halo = scene.add.image(0, 0, 'glowGold').setBlendMode('ADD').setDepth(3950).setScale(5).setAlpha(0);
+    this.marks = scene.add.graphics().setDepth(5300);
+    this.shell = scene.add.image(0, 0, 'bubble').setDepth(4100).setVisible(false);
+  }
+
+  load(data) {
+    this.clear(); this.bubble = 0; this.fainting = false; this.phase = '';
+    this.pouch?.img?.destroy(); this.pouch = null;
+    const { state } = this, num = (v, lo, hi, or) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : or;
+    state.hp = num(data?.hp, 1, NIGHT.hp, NIGHT.hp);
+    state.time = num(data?.time, 0, .999, .05);
+    state.day = Math.floor(num(data?.day, 1, 1e6, 1));
+    const p = data?.pouch;
+    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) this.leave(p.x, p.y, p, Object.hasOwn(World.AREAS, p.area ?? '') ? p.area : 'forest');
+    // Hvem der er slået ihjel, og hvilken dag det skete.
+    this.dead = {};
+    for (const [id, day] of Object.entries(data?.dead || {})) if (/^[a-z]+:[a-z0-9.]+$/.test(id) && day > 0) this.dead[id] = Math.min(state.day, Math.floor(day));
+    if (data?.golem > 0) this.dead['cave:golem'] ??= Math.min(state.day, Math.floor(data.golem));
+    this.draw();
+  }
+  clear() {
+    for (const f of this.foes) this.remove(f);
+    for (const s of this.shots) { s.img.destroy(); s.glow.destroy(); }
+    this.foes = []; this.shots = [];
+  }
+  // Kaldes, når man kommer ind i et område.
+  enter() {
+    this.clear(); this.dark.setSize(World.W, World.H); this.showPouch();
+    this.homes = World.residents(); this.settle();
+  }
+  // Sætter alle beboere på plads, som ikke er slået ihjel. Der kommer aldrig flere, end der bor i området.
+  settle() {
+    for (const h of this.homes) {
+      const day = this.dead[h.id];
+      if (day && this.state.day - day < NIGHT.back) continue;
+      if (this.foes.some(f => f.id === h.id) || (day && Math.hypot(h.x - this.state.x, h.y - this.state.y) < 400)) continue;
+      delete this.dead[h.id];
+      const spot = this.clearSpot(h);
+      if (spot) this.spawn(h.kind, spot.x, spot.y, h);
+    }
+  }
+  clearSpot({ x, y, kind }) {
+    const f = { x: -999, y: -999, flies: FOES[kind].flies };
+    for (let r = 0; r < 70; r += 6) for (let a = 0; a < 6.2; a += .8) { const nx = x + Math.cos(a) * r, ny = y + Math.sin(a) * r; if (!this.stops(f, nx, ny)) return { x: nx, y: ny }; }
+    return null; // der er bygget hele vejen rundt
+  }
+  showPouch() {
+    const p = this.pouch;
+    if (!p) return;
+    p.img?.destroy(); p.img = null;
+    if (p.area === this.state.area) p.img = this.scene.add.image(p.x, p.y, 'pouch').setOrigin(.5, .9).setDepth(p.y - 1);
+  }
+  save() {
+    const { hp, time, day } = this.state, p = this.pouch;
+    return { hp: Math.ceil(hp), time: Math.round(time * 1e4) / 1e4, day, dead: { ...this.dead }, pouch: p && { area: p.area, x: p.x, y: p.y, wood: p.wood, stone: p.stone, crystal: p.crystal } };
+  }
+  draw() {
+    const { hp, time, day } = this.state, h = Math.ceil(hp), night = time >= NIGHT.dusk && time < NIGHT.dawn;
+    this.ui.hp.firstElementChild.style.width = h / NIGHT.hp * 100 + '%';
+    this.ui.hp.lastElementChild.textContent = `Liv ${h}`;
+    this.ui.hp.classList.toggle('low', h <= 30);
+    this.ui.clock.firstElementChild.hidden = night; this.ui.clock.children[1].hidden = !night;
+    this.ui.clock.lastElementChild.textContent = `Dag ${day}`;
+  }
+
+  // Lamper holder fjender væk, og vægge og lukkede døre stopper dem.
+  lit(x, y) {
+    for (const b of this.scene.builder.top.values()) if (b.k === 'lamp' && Math.hypot(b.tx * T + 8 - x, b.ty * T + 12 - y) < NIGHT.light) return b;
+    return null;
+  }
+  stops(f, x, y) {
+    if (x < 24 || y < 44 || x > World.W - 24 || y > World.H - 10) return true;
+    const b = this.scene.builder;
+    for (const dx of [-5, 5]) for (const dy of [-4, 1]) { const w = b.top.get(Math.floor((x + dx) / T) + ',' + Math.floor((y + dy) / T)); if (w && (PIECES[w.k].solid || w.k === 'door')) return true; }
+    if (!f.flies && this.scene.blocked(x, y)) return true;
+    if (f.flies && World.here.rooms && World.shore(x, y) < 0 && !World.wet(x, y)) return true;
+    const l = this.lit(x, y);
+    return !!l && Math.hypot(l.tx * T + 8 - x, l.ty * T + 12 - y) <= Math.hypot(l.tx * T + 8 - f.x, l.ty * T + 12 - f.y);
+  }
+  move(f, dx, dy) {
+    if (!this.stops(f, f.x + dx, f.y)) f.x += dx;
+    if (!this.stops(f, f.x, f.y + dy)) f.y += dy;
+  }
+
+  spawn(kind, x, y, home = { x, y }) {
+    const s = this.scene, k = FOES[kind], f = { kind, k, ...k, most: k.hp, id: home.id, camp: home.camp, home: { x: home.x, y: home.y }, x, y, vx: 0, vy: 0, age: Math.random() * 3, cool: 0, angry: 0, stuck: 0, aside: 0, rest: Math.random() * 3 };
+    f.img = s.add.image(x, y, kind + '0').setOrigin(.5, k.tall > 30 ? .92 : 1).setAlpha(k.shy ? 0 : 1).setDepth(y);
+    f.glow = k.shy || kind === 'golem' ? s.add.image(x, y, 'glowPink').setBlendMode('ADD').setDepth(4000).setScale(.28).setAlpha(0) : null;
+    this.foes.push(f);
+    return f;
+  }
+  remove(f) { f.img.destroy(); f.glow?.destroy(); f.gone = true; }
+  nearest(range) {
+    let best = null, d = range;
+    for (const f of this.foes) { if (f.asleep) continue; const m = Math.hypot(f.x - this.state.x, f.y - this.state.y); if (m < d) { d = m; best = f; } }
+    return best;
+  }
+  strike(f, n, dx, dy) {
+    if (f.gone) return;
+    const m = Math.hypot(dx, dy) || 1, heavy = f.heavy || 1;
+    f.hp -= n; f.vx = dx / m * 150 * heavy; f.vy = dy / m * 150 * heavy; f.cool = Math.max(f.cool, .4 * heavy);
+    this.rouse(f, 7);
+    Sound.play('hit'); f.img.setTint(0xffb0b0); this.scene.time.delayedCall(120, () => f.gone || f.img.clearTint());
+    this.scene.sparks.bitDark.explode(f.hp > 0 ? 6 : 20, f.x, f.y - 7);
+    if (f.hp > 0) return;
+    this.remove(f);
+    this.foes = this.foes.filter(o => o !== f);
+    if (f.id) this.dead[f.id] = this.state.day;
+    let i = 0;
+    for (const [item, lo, hi, chance] of f.loot) if (Math.random() < chance) for (let c = lo + Math.floor(Math.random() * (hi - lo + 1)); c > 0; c--) this.leaveLoot(item, f, i++);
+    const last = f.camp !== undefined && !this.foes.some(o => o.camp === f.camp);
+    if (f.fell || last) { Sound.play('learn'); this.say(`${f.fell || 'Lejren er ryddet'}. Der går mindst ${NIGHT.back} dage, før her bor nogen igen`, 5000); }
+    Save.touch();
+  }
+  leaveLoot(item, f, i) {
+    for (let k = 0; k < 20; k++) {
+      const a = i * 2.4 + k * .7, r = (i ? 9 : 0) + k * 1.5, x = f.x + Math.cos(a) * r, y = f.y + Math.sin(a) * r * .7;
+      if (!this.scene.blocked(x, y)) return this.scene.lay(item, Math.round(x), Math.round(y));
+    }
+  }
+  // Gør en fjende vred, og alle i samme lejr, der står tæt på, kommer med.
+  rouse(f, time) {
+    for (const o of this.foes) if (o === f || (f.camp !== undefined && o.camp === f.camp && Math.hypot(o.x - f.x, o.y - f.y) < 130)) { o.angry = Math.max(o.angry, time); o.back = false; }
+  }
+
+  hurt(f) {
+    const { state } = this, dx = state.x - f.x, dy = state.y - f.y, m = Math.hypot(dx, dy) || 1;
+    f.cool = f.wait; f.vx = -dx / m * 90; f.vy = -dy / m * 90;
+    if (this.bubble > 0) { this.strike(f, 1, -dx, -dy); return; }
+    if (this.clock - this.hitAt < .8) return;
+    this.hitAt = this.clock;
+    state.hp = Math.max(0, state.hp - f.hurt); Sound.play('hurt');
+    if (f.chill) this.chill = f.chill;
+    this.scene.push = { x: dx / m * 130, y: dy / m * 130 };
+    this.scene.hero.setTint(0xff7a7a); this.scene.time.delayedCall(180, () => this.scene.hero.clearTint());
+    if (!this.calm) this.scene.cameras.main.shake(120, .005);
+    this.draw(); Save.touch();
+    if (state.hp <= 0) this.faint();
+  }
+  // Man dør ikke, men taber halvdelen af sine materialer og vågner ved stencirklen næste morgen.
+  faint() {
+    const { state, scene } = this, lost = {};
+    this.fainting = true; Sound.play('faint');
+    for (const k of ['wood', 'stone', 'crystal']) { lost[k] = Math.floor(state.bag[k] / 2); state.bag[k] -= lost[k]; }
+    const old = this.pouch, some = lost.wood + lost.stone + lost.crystal > 0;
+    if (some) {
+      for (const k of Object.keys(lost)) lost[k] += old?.[k] || 0;
+      old?.img?.destroy(); this.leave(Math.round(state.x), Math.round(state.y), lost, state.area);
+    }
+    const where = World.here.name;
+    const wake = () => {
+      if (!this.fainting) return scene.cameras.main.fadeIn(300); // en anden enhed har hentet en ny verden imens
+      if (state.time >= NIGHT.dusk) state.day++;
+      state.time = 0; state.hp = 60; state.mana = Math.min(state.mana, 50);
+      scene.travel('forest', World.START.x, World.START.y);
+      this.fainting = false; this.phase = 'day'; this.draw(); scene.belt.changed();
+      this.say(some ? 'Du besvimede. Halvdelen af dine materialer ligger i en pose, hvor du faldt: ' + where : 'Du besvimede og vågnede ved stencirklen', 6000);
+      scene.cameras.main.fadeIn(600);
+    };
+    // Gemmes først, når man er vågnet, så en genindlæsning ikke efterlader en figur uden liv.
+    scene.cameras.main.fadeOut(700); scene.time.delayedCall(800, wake);
+  }
+  leave(x, y, what, area) {
+    const n = k => Math.max(0, Math.floor(+what[k] || 0));
+    this.pouch = { area, x, y, wood: n('wood'), stone: n('stone'), crystal: n('crystal') };
+    this.showPouch();
+  }
+
+  eat(k) {
+    const { state } = this, blue = k === 'blue', have = blue ? state.mana : state.hp, full = blue ? RULES.mana : NIGHT.hp;
+    if (!state.playing || this.fainting) return;
+    if (!state.bag[k]) return this.say(blue ? 'Du har ingen blå svampe. De giver mana' : 'Du har ingen røde svampe. De giver liv');
+    if (have > full - 1) return this.say(blue ? 'Din mana er fuld' : 'Du har fuldt liv');
+    state.bag[k]--; Sound.play('eat');
+    if (blue) state.mana = Math.min(full, have + NIGHT.eat); else state.hp = Math.min(full, have + NIGHT.eat);
+    this.scene.sparks[blue ? 'bitCrystal' : 'bitLeaf'].explode(10, state.x, state.y - 14);
+    this.draw(); this.scene.belt.changed();
+  }
+
+  // Det omkring figuren, som Vækst kan få til at gro igen.
+  stubs() {
+    const { state, scene } = this;
+    return scene.near(state.x, state.y, NIGHT.growth).filter(t => t.gone && t.k.gives && ['wood', 'shroom'].includes(t.k.gives) && Math.hypot(t.x - state.x, t.y - state.y) < NIGHT.growth
+      && !(t.k.hw && Math.abs(t.x - state.x) < t.k.hw + 5 && Math.abs(t.y - state.y) < t.k.hh + 3) && !scene.builtOn(t));
+  }
+
+  // Giver true, hvis besværgelsen blev brugt, så manaen kan trækkes.
+  cast(k) {
+    const { state, scene } = this;
+    if (k === 'fire') {
+      const f = this.nearest(150), dx = f ? f.x - state.x : scene.look.x, dy = f ? f.y - 6 - (state.y - 8) : scene.look.y, m = Math.hypot(dx, dy) || 1;
+      if (f) scene.turn(dx, dy);
+      Sound.play('fire');
+      this.shots.push({ x: state.x + dx / m * 8, y: state.y - 8 + dy / m * 8, vx: dx / m * 190, vy: dy / m * 190, left: .95, img: scene.add.image(state.x, state.y - 8, 'flame').setDepth(4200), glow: scene.add.image(state.x, state.y - 8, 'glowFire').setBlendMode('ADD').setDepth(4150) });
+      return true;
+    }
+    if (k === 'shield') {
+      if (this.bubble > 1) { this.say('Skjoldet holder stadig'); return false; }
+      this.bubble = NIGHT.shield; Sound.play('shield');
+      return true;
+    }
+    const near = this.stubs();
+    if (!near.length) { this.say('Stil dig ved stubbe eller plukkede svampe'); return false; }
+    Sound.play('sprout');
+    for (const t of near) {
+      scene.grow(t); scene.sparks.bitGreen.explode(12, t.x, t.y - 10);
+      if (!this.calm) scene.tweens.add({ targets: t.img, scaleX: { from: .2, to: 1 }, scaleY: { from: .1, to: 1 }, duration: 500, ease: 'Back.out' });
+    }
+    return true;
+  }
+
+  update(dt, now) {
+    const { state, scene } = this;
+    if (state.playing && !this.fainting) {
+      this.clock += dt;
+      state.time += dt / NIGHT.day;
+      if (state.time >= 1) { state.time -= 1; state.day++; }
+      const t = state.time, phase = t < NIGHT.dusk || t >= NIGHT.dawn ? 'day' : t < NIGHT.dark ? 'dusk' : 'night';
+      if (phase !== this.phase) {
+        if (this.phase && phase === 'dusk') Sound.play('dusk');
+        if (this.phase === 'night' && phase === 'day') Sound.play('dawn');
+        if (this.phase && phase === 'dusk') this.say('Det bliver mørkt. Find dine lamper eller dit hus', 4000);
+        if (this.phase && phase === 'night') this.say('Natten er faldet på. Fjenderne ser længere nu', 4000);
+        if (this.phase === 'night' && phase === 'day') { this.say('Solen står op. Du klarede natten', 4000); this.settle(); Save.touch(); }
+        this.phase = phase;
+      }
+      const deep = !!World.here.deep;
+      Sound.mood(deep ? 'cave' : phase === 'night' ? 'night' : state.area === 'frost' ? 'frost' : 'day');
+      if (this.clock - this.hitAt > NIGHT.safe) state.hp = Math.min(NIGHT.hp, state.hp + NIGHT.heal * dt);
+      const shown = Math.ceil(state.hp) + '/' + state.day + (phase === 'day');
+      if (shown !== this.shown) { this.shown = shown; this.draw(); }
+      this.bubble = Math.max(0, this.bubble - dt);
+      this.chill = Math.max(0, (this.chill || 0) - dt);
+      this.act(dt, deep ? 'night' : phase);
+      const p = this.pouch;
+      if (p && p.area === state.area && !this.fainting && Math.hypot(p.x - state.x, p.y - state.y) < 13) {
+        for (const k of ['wood', 'stone', 'crystal']) state.bag[k] += p[k];
+        p.img?.destroy(); this.pouch = null; this.say('Du fandt din pose igen'); scene.belt.changed();
+      }
+    }
+    const t = state.time ?? 0, up = (a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+    const night = Math.max(World.here.deep ? .7 : 0, up(NIGHT.dusk, NIGHT.dark) * (1 - up(NIGHT.dawn, 1)));
+    this.dark.setAlpha(night * .62); this.halo.setAlpha(night * .4).setPosition(state.x, state.y - 8);
+    this.shell.setVisible(this.bubble > 0).setPosition(state.x, state.y - 10).setAlpha(this.bubble < 2 && !this.calm ? .35 + Math.abs(Math.sin(now / 120)) * .5 : .85);
+  }
+
+  act(dt, phase) {
+    const { state, scene } = this, night = phase === 'night', g = this.marks.clear();
+    for (const f of [...this.foes]) {
+      const dx = state.x - f.x, dy = state.y - f.y, m = Math.hypot(dx, dy) || 1;
+      if (f.shy) {
+        f.img.alpha = Math.max(0, Math.min(1, f.img.alpha + (night ? 2 : -1.2) * dt));
+        f.asleep = f.img.alpha < .3; f.img.setVisible(f.img.alpha > 0); f.glow?.setVisible(f.img.alpha > 0);
+        if (!night && !f.img.alpha) { f.x = f.home.x; f.y = f.home.y; f.hp = f.most; f.angry = 0; continue; }
+      }
+      const hx = f.home.x - f.x, hy = f.home.y - f.y, away = Math.hypot(hx, hy);
+      if (m > 800 && away < 60) continue; // for langt væk til at betyde noget
+      f.age += dt; f.cool = Math.max(0, f.cool - dt); f.angry = Math.max(0, f.angry - dt);
+
+      // Jagt, når man er tæt nok på, og gå hjem, når man er løbet for langt.
+      const see = f.see * (night ? 1.5 : 1) * (f.hunts ? 1.6 : 1), leash = f.leash * (night ? 1.4 : 1) * (f.angry ? 1.5 : 1);
+      if (away > leash) f.back = true; else if (away < 40) f.back = false;
+      const hunts = !f.back && (f.angry > 0 || m < see);
+      if (hunts && !f.hunts) { f.seen = .7; this.rouse(f, Math.max(f.angry, 2)); }
+      f.hunts = hunts; f.seen = Math.max(0, (f.seen || 0) - dt);
+      if (!hunts && f.angry <= 0 && f.hp < f.most) f.hp = Math.min(f.most, f.hp + dt * .7);
+
+      const hop = f.age % .9;
+      let v = f.speed, a;
+      if (hunts) a = Math.atan2(dy, dx) + (f.kind === 'bat' ? Math.sin(f.age * 3) * .7 : 0);
+      else if (f.back || away > 60) { a = Math.atan2(hy, hx); v *= .8; }
+      else {
+        f.rest -= dt;
+        if (f.rest < 0) { f.go = f.go === undefined && Math.random() * 6.28 || undefined; f.rest = f.go === undefined ? 1.5 + Math.random() * 4 : .6 + Math.random(); if (f.go !== undefined && away > 34) f.go = Math.atan2(hy, hx); }
+        a = f.go ?? 0; v *= f.go === undefined ? 0 : .4;
+      }
+      if (f.kind === 'slime') v *= hop < .5 ? 1.5 : 0;
+      if (f.cool > 0 || (hunts && m < 7)) v = 0;
+      if (f.aside > 0) { f.aside -= dt; a += f.side; }
+      const lamp = this.lit(f.x, f.y);
+      if (lamp) { a = Math.atan2(f.y - lamp.ty * T - 12, f.x - lamp.tx * T - 8); v = f.speed; }
+      // De holder lidt afstand til hinanden, så man kan se, hvor mange der er.
+      for (const o of this.foes) if (o !== f && !o.asleep) { const sx = f.x - o.x, sy = f.y - o.y, d = Math.hypot(sx, sy), room = 14 + ((f.reach || 0) + (o.reach || 0)) / 2; if (d < room) { const push = (room - d) / room * 60 * dt; this.move(f, (d ? sx / d : f.id > o.id ? 1 : -1) * push, d ? sy / d * push : 0); } }
+      const ox = f.x, oy = f.y;
+      this.move(f, Math.cos(a) * v * dt + f.vx * dt, Math.sin(a) * v * dt + f.vy * dt);
+      // Går den mod et træ eller en sø, prøver den at gå udenom.
+      if (v && Math.hypot(f.x - ox, f.y - oy) < v * dt * .5) f.stuck += dt; else f.stuck = Math.max(0, f.stuck - dt * 2);
+      if (f.stuck > .15 && f.aside <= 0) { f.side = (f.tries = (f.tries || 0) + 1) % 4 < 2 ? 1.4 : -1.4; f.aside = .45 + Math.random() * .4; f.stuck = 0; }
+      f.vx *= Math.exp(-6 * dt); f.vy *= Math.exp(-6 * dt);
+
+      const lift = f.kind === 'ghost' ? 4 + Math.sin(f.age * 3) * 2 : f.kind === 'bat' ? 9 + Math.sin(f.age * 5) * 2 : f.kind === 'slime' && hop < .5 && v ? Math.sin(hop / .5 * Math.PI) * 7 : 0;
+      const frame = f.kind === 'slime' ? +(lift > 1) : v || f.flies ? Math.floor(f.age * STEPS[f.kind]) % 2 : 0;
+      f.img.setTexture(f.kind + frame).setPosition(f.x, f.y - lift).setDepth(f.y).setFlipX(hunts ? dx < 0 : Math.cos(a) < 0);
+      f.glow?.setPosition(f.x, f.y - lift - (f.kind === 'golem' ? 21 : 7)).setAlpha(f.img.alpha);
+      const top = Math.round(f.y - lift - (f.tall || 14) - 5), x = Math.round(f.x);
+      if (f.hp < f.most && !f.asleep) { const w = f.most > 12 ? 24 : 14; g.fillStyle(0x0c211f).fillRect(x - w / 2 - 1, top - 1, w + 2, 4).fillStyle(0xff8a86).fillRect(x - w / 2, top, Math.max(1, Math.round(w * f.hp / f.most)), 2); }
+      if (f.seen > 0 && !f.asleep) g.fillStyle(0x0c211f).fillRect(x - 2, top - 13, 4, 11).fillStyle(0xffd86b).fillRect(x - 1, top - 12, 2, 5).fillRect(x - 1, top - 5, 2, 2);
+      if (m < (this.bubble > 0 ? 20 : 11) + (f.reach || 0) / 2 && f.cool <= 0 && f.img.alpha > .8) { this.hurt(f); if (this.fainting) return; }
+    }
+    this.shots = this.shots.filter(s => {
+      s.left -= dt; s.x += s.vx * dt; s.y += s.vy * dt;
+      s.img.setPosition(s.x, s.y).setAngle(now360(s.left)); s.glow.setPosition(s.x, s.y);
+      const f = this.foes.find(f => !f.asleep && Math.hypot(f.x - s.x, f.y - 7 - s.y) < 13 + (f.reach || 0) / 2);
+      if (f) this.strike(f, 4, s.vx, s.vy);
+      if (!f && s.left > 0 && !scene.builder.solidAt(s.x, s.y + 6) && !scene.hits(s.x, s.y, t => t.k.hw && !t.gone && Math.abs(t.x - s.x) < t.k.hw && Math.abs(t.y - 4 - s.y) < 7)) return true;
+      scene.sparks.bitFire.explode(14, s.x, s.y); s.img.destroy(); s.glow.destroy();
+      return false;
+    });
+  }
+}
+const now360 = t => Math.floor(t * 20) * 90;

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<title>Den magiske skov</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="fonts.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#1d4a45">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="game"></div>
+
+<div id="hud" hidden>
+  <div>
+    <ul id="bag" aria-label="Din taske"></ul>
+    <div id="bars"><div id="hp"><i></i><span></span></div><div id="mana"><i></i><span></span></div></div>
+  </div>
+  <p id="note" role="status"></p>
+  <div id="clock"></div>
+  <button id="sound"></button>
+  <button id="full" aria-label="Fuld skærm"><svg viewBox="0 0 16 16" width="24" height="24" shape-rendering="crispEdges"><path fill="currentColor" d="M1 1h5v2H3v3H1zM10 1h5v5h-2V3h-3zM1 10h2v3h3v2H1zM13 10h2v5h-5v-2h3z"/></svg></button>
+</div>
+
+<div id="tools" aria-label="Værktøj" hidden></div>
+
+<section id="panel" aria-label="Byg" hidden>
+  <p id="ptitle"></p>
+  <div id="pieces"></div>
+</section>
+<p id="toast" role="status" hidden></p>
+<button id="build" hidden></button>
+<button id="zoom" aria-label="Se mere eller mindre af verdenen" title="Se mere eller mindre (+ og −)" hidden><svg viewBox="0 0 16 16" width="24" height="24" shape-rendering="crispEdges"><path fill="currentColor" d="M4 1h5v1h2v2h1v5h-1v1h1v1h1v1h1v1h1v2h-2v-1h-1v-1h-1v-1h-1v-1H9v1H4v-1H2V9H1V4h1V2h2zM4 3v1H3v5h1v1h5V9h1V4H9V3zM5 6h3v1H5z"/></svg></button>
+
+<div id="touch" hidden>
+  <div id="pad"></div>
+  <div id="stick"><i></i></div>
+  <button id="act" aria-label="Brug værktøj"></button>
+</div>
+
+<main id="intro">
+  <h1>Den magiske skov</h1>
+  <p class="keys">Gå med WASD eller piletasterne. Skift værktøj og magi med 1 til 6, og brug det med mellemrum. Tryk B for at bygge, og spis svampe med Q og R. Rul med musen, eller tryk + og −, for at se mere eller mindre af verdenen.</p>
+  <p class="taps">Træk med venstre tommel for at gå. Vælg værktøj eller magi, og brug det med den lyserøde knap. Tryk på Byg for at bygge, og på luppen for at se mere eller mindre.</p>
+  <button id="start" disabled>Indlæser…</button>
+</main>
+
+<script src="lib/phaser.min.js"></script>
+<script src="js/art.js"></script>
+<script src="js/world.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/save.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/life.js"></script>
+<script src="js/build.js"></script>
+<script src="js/night.js"></script>
+<script src="js/tools.js"></script>
+<script src="js/main.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
