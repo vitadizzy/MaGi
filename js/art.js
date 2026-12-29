@@ -14,6 +14,7 @@ const Art = (() => {
 
   const PAL = {
     o: OUT, H: '#a274e0', h: '#7147b8', y: '#ffd86b', r: '#b5553c', s: '#ffd9b8', e: '#2a1f3d',
+    f: '#b0744a', F: '#74413a', v: '#f3ead9', V: '#b9b3cf',
     p: '#ff9d9d', c: '#38b6a5', C: '#1f8586', b: '#6b4030',
   };
   const hat = [
@@ -277,6 +278,20 @@ const Art = (() => {
     if (berries) for (const [x, y] of [[6, 10], [11, 5], [16, 8], [20, 11], [10, 12], [15, 14], [5, 14]]) { g.fillStyle = OUT; g.fillRect(x - 1, y - 1, 4, 4); g.fillStyle = dot; g.fillRect(x, y, 2, 2); g.fillStyle = '#ffffff'; g.fillRect(x, y, 1, 1); }
     return c;
   };
+  const chest = () => {
+    const c = make(16, 18), g = c.getContext('2d'), px = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    px(OUT, 0, 2, 16, 16); px(OUT, 1, 1, 14, 1); px('#c98a5c', 1, 3, 14, 5); px('#e8b57c', 1, 2, 14, 2); px('#a0603f', 1, 9, 14, 8); px('#74413a', 1, 15, 14, 2); px(OUT, 1, 8, 14, 1);
+    for (const x of [2, 12]) { px('#a3a9c2', x, 2, 2, 15); px('#6f7196', x, 8, 2, 1); }
+    px(OUT, 6, 7, 4, 5); px('#ffd86b', 7, 8, 2, 3); px(OUT, 7, 9, 1, 1);
+    return c;
+  };
+  const herb = () => {
+    const c = make(16, 15), g = c.getContext('2d'), px = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    shadow(g, 8, 13, 6, 1.5);
+    for (const [x, y] of [[8, 5], [4, 7], [12, 7]]) { px('#2a8566', x, y, 1, 13 - y); px('#45aa6d', x - 2, y + 4, 2, 1); px('#86d07a', x + 1, y + 3, 2, 1); }
+    for (const [x, y] of [[8, 3], [4, 6], [12, 6]]) { px(OUT, x - 2, y - 1, 5, 3); px(OUT, x - 1, y - 2, 3, 5); px('#ffffff', x - 1, y, 3, 1); px('#ffffff', x, y - 1, 1, 3); px('#ffd86b', x, y, 1, 1); }
+    return c;
+  };
   const bed = () => {
     const c = make(16, 28), g = c.getContext('2d'), px = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
     px(OUT, 0, 0, 16, 28); px('#8a4f3a', 1, 1, 14, 5); px('#c98a5c', 1, 1, 14, 1); px('#f3ead9', 2, 6, 12, 5); px('#cfc3d6', 2, 10, 12, 1); px('#7147b8', 1, 12, 14, 11); px('#a274e0', 1, 11, 14, 2);
@@ -427,6 +442,8 @@ const Art = (() => {
       out['down' + i] = sprite([...down, ...legsFront[i]]);
       out['up' + i] = sprite([...up, ...legsFront[i]]);
       out['side' + i] = sprite([...side, ...legsSide[i]]);
+      // Kappen af skind: først brun, så den tykke hvide vinterkappe.
+      for (const [n, a, b] of [[1, 'f', 'F'], [2, 'v', 'V']]) for (const [k, body, legs] of [['down', down, legsFront], ['up', up, legsFront], ['side', side, legsSide]]) out[`${k}${i}_${n}`] = sprite([...body, ...legs[i]].map(r => r.replaceAll('c', a).replaceAll('C', b)));
     }
     for (const k of ['log', 'brick', 'door']) for (let m = 0; m < 16; m++) {
       out[k + m] = wall(k, m);
@@ -451,6 +468,13 @@ const Art = (() => {
       gate_cave: gate(['#4a2a78', '#7147b8', '#c9a0ff']), gate_frost: gate(['#2b93c9', '#6fd0ff', '#eaffff']), gate_forest: gate(['#1d6158', '#45aa6d', '#c9f08f']),
       deer0: deer(0, ['#6b4030', '#a0603f', '#c98a5c', '#f0d2a8'], '#f0d2a8'), deer1: deer(1, ['#6b4030', '#a0603f', '#c98a5c', '#f0d2a8'], '#f0d2a8'), reindeer0: deer(0, ['#7a6f86', '#a3a0b8', '#cfd3e2', '#ffffff'], '#8a6350'), reindeer1: deer(1, ['#7a6f86', '#a3a0b8', '#cfd3e2', '#ffffff'], '#8a6350'),
       bush: bush(['#1d6158', '#2a8566', '#45aa6d', '#86d07a'], 1, '#e8483c'), bushBare: bush(['#1d6158', '#2a8566', '#45aa6d', '#86d07a']), frostbush: bush(['#3d6a80', '#6b9db0', '#bcd6e6', '#f4fbff'], 1, '#7147b8'), frostbushBare: bush(['#3d6a80', '#6b9db0', '#bcd6e6', '#f4fbff']),
+      chest: chest(), herb: herb(),
+      item_herb: fromRows(['....ooo.....', '...owwwo....', '..oowywoo...', '..owwwwwo...', '...oowoo.oo.', '.oo.oGo.oGo.', 'ogGooGooGgo.', '.oggGGGggo..', '..ooogGoo...', '....oGo.....', '....oGo.....', '.....o......'], { o: OUT, w: '#ffffff', y: '#ffd86b', g: '#86d07a', G: '#45aa6d' }),
+      item_pelt: fromRows(['.oo......oo.', 'offo....offo', 'offfoooofffo', '.offffffffo.', '..offFfffo..', '..offffFfo..', '..offFfffo..', '.offffffffo.', 'offfoooofffo', 'offo.oFo.ofo', '.oo..oFo..o.', '......o.....'], { o: OUT, f: '#c98a5c', F: '#8a4f3a' }),
+      need_warm: fromRows(['....o....', '...oro...', '..orro.o.', '..orrooro', '.orryrrro', 'orryyyrro', 'oryywyyro', '.orywyro.', '..ooooo..'], { o: OUT, r: '#ff6a4d', y: '#ffd86b', w: '#ffffff' }),
+      ill_cold: fromRows(['....c....', '.c.ccc.c.', '..c.c.c..', '.c.ccc.c.', 'ccccwcccc', '.c.ccc.c.', '..c.c.c..', '.c.ccc.c.', '....c....'], { c: '#8fdcff', w: '#ffffff' }),
+      ill_belly: fromRows(['..ogo....', '..ogo....', '..oggooo.', '..oggGggo', '.ogggggGo', 'oggGgggGo', 'ogggggGo.', '.ogGGGo..', '..oooo...'], { o: OUT, g: '#9fd65c', G: '#5d8f3c' }),
+      ill_wound: fromRows(['......oo.', '.....owwo', '....orrwo', '...orwrro', '..owrrwo.', '.owwrwo..', 'owwwwo...', 'owwwo....', '.ooo.....'], { o: OUT, w: '#ffd9b8', r: '#e8483c' }),
       bed: bed(), hearth: campfire(0),
       item_berry: fromRows(['............', '......gg....', '....ggGg....', '..oo.G..oo..', '.orro..orro.', 'orwrRoorwrRo', 'orrrRoorrrRo', '.oRRoooooRo.', '..ooorro.o..', '...orwrRo...', '...orrRRo...', '....oooo....'], { o: OUT, r: '#e8483c', R: '#a33a5e', w: '#ffffff', g: '#86d07a', G: '#2a8566' }),
       item_meat: fromRows(['............', '...oooo.....', '..orrrroo...', '.orrpprrro..', '.orpwwprrRo.', '.orpwwprrRo.', '.orrpprrrRo.', '..orrrrrRRo.', '...orrRRRo..', '....ooooowo.', '........owwo', '.........oo.'], { o: OUT, r: '#e2637a', R: '#a33a5e', p: '#ffb3c0', w: '#fff6e8' }),

@@ -161,6 +161,7 @@ class Night {
     this.scene.push = { x: dx / m * 130, y: dy / m * 130 };
     this.scene.hero.setTint(0xff7a7a); this.scene.time.delayedCall(180, () => this.scene.hero.clearTint());
     if (!this.calm) this.scene.cameras.main.shake(120, .005);
+    if (state.hp > 0 && Math.random() < f.hurt * .007) this.scene.needs.fall('wound');
     this.draw(); Save.touch();
     if (state.hp <= 0) this.faint();
   }
@@ -180,7 +181,7 @@ class Night {
     const wake = () => {
       if (!this.fainting) return scene.cameras.main.fadeIn(300); // en anden enhed har hentet en ny verden imens
       if (state.time >= NIGHT.dusk) state.day++;
-      state.time = 0; state.hp = 60; for (const k of ['food', 'water', 'rest']) state[k] = Math.max(state[k], 40); state.mana = Math.min(state.mana, 50);
+      state.time = 0; state.hp = 60; for (const k of ['food', 'water', 'rest']) state[k] = Math.max(state[k], 40); scene.needs.recover(); state.mana = Math.min(state.mana, 50);
       scene.travel('forest', World.START.x, World.START.y);
       this.fainting = false; this.phase = 'day'; this.draw(); scene.belt.changed();
       this.say(some ? `Du besvimede${why ? ' af ' + why : ''}. Halvdelen af dine materialer ligger i en pose, hvor du faldt: ` + where : `Du besvimede${why ? ' af ' + why : ''} og vågnede ved stencirklen`, 6000);
@@ -205,7 +206,7 @@ class Night {
   // Det omkring figuren, som Vækst kan få til at gro igen.
   stubs() {
     const { state, scene } = this;
-    return scene.near(state.x, state.y, NIGHT.growth).filter(t => t.gone && t.k.gives && ['wood', 'shroom', 'berry'].includes(t.k.gives) && Math.hypot(t.x - state.x, t.y - state.y) < NIGHT.growth
+    return scene.near(state.x, state.y, NIGHT.growth).filter(t => t.gone && t.k.gives && ['wood', 'shroom', 'berry', 'herb'].includes(t.k.gives) && Math.hypot(t.x - state.x, t.y - state.y) < NIGHT.growth
       && !(t.k.hw && Math.abs(t.x - state.x) < t.k.hw + 5 && Math.abs(t.y - state.y) < t.k.hh + 3) && !scene.builtOn(t));
   }
 

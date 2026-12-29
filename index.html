@@ -13,11 +13,12 @@
 <body>
 <div id="game"></div>
 
+<div id="frost" aria-hidden="true"></div>
 <div id="hud" hidden>
   <div>
     <ul id="bag" aria-label="Din taske"></ul>
     <div id="bars"><div id="hp"><i></i><span></span></div><div id="mana"><i></i><span></span></div></div>
-    <div id="needs"><div data-k="food" role="img"><img alt=""><b><i></i></b></div><div data-k="water" role="img"><img alt=""><b><i></i></b></div><div data-k="rest" role="img"><img alt=""><b><i></i></b></div><span id="home" title="Du er hjemme" hidden><img alt="Du er hjemme"></span></div>
+    <div id="needs"><div data-k="food" role="img"><img alt=""><b><i></i></b></div><div data-k="water" role="img"><img alt=""><b><i></i></b></div><div data-k="warm" role="img"><img alt=""><b><i></i></b></div><div data-k="rest" role="img"><img alt=""><b><i></i></b></div><span id="home" title="Du er hjemme" hidden><img alt="Du er hjemme"></span><span id="ills"><button data-k="wound" aria-label="Betændt sår" hidden><img alt=""></button><button data-k="belly" aria-label="Ondt i maven" hidden><img alt=""></button><button data-k="cold" aria-label="Forkølet" hidden><img alt=""></button></span></div>
   </div>
   <p id="note" role="status"></p>
   <div id="clock"></div>
@@ -59,13 +60,24 @@
   </div>
 </section>
 
+<section id="chest" role="dialog" aria-modal="true" aria-label="Kiste" hidden>
+  <div>
+    <h2>Kiste</h2>
+    <p>Tryk på en ting for at flytte den. Mad holder sig længere i kisten.</p>
+    <div id="lots" role="group" aria-label="Hvor mange ad gangen"><button data-n="1">1</button><button data-n="10">10</button><button data-n="0">Alle</button></div>
+    <h3>I kisten</h3><div id="inbox" class="slots"></div>
+    <h3>I tasken</h3><div id="inbag" class="slots"></div>
+    <button id="shut">Luk kisten</button>
+  </div>
+</section>
+
 <section id="dead" role="dialog" aria-modal="true" aria-label="Du døde" hidden>
   <div><h2>Du døde</h2><p id="deadsay"></p><button id="newlife">Begynd en ny verden</button></div>
 </section>
 
 <main id="intro">
   <h1>Den magiske skov</h1>
-  <p class="keys">Gå med WASD eller piletasterne. Skift værktøj og magi med 1 til 7, og brug det med mellemrum. Tryk B for at bygge, og F for at spise. Rul med musen, eller tryk + og −, for at se mere eller mindre af verdenen.</p>
+  <p class="keys">Gå med WASD eller piletasterne. Skift værktøj og magi med 1 til 7, og brug det med mellemrum. Tryk B for at bygge, F for at spise, H for at tage en urt, og K for at sy en kappe. Rul med musen, eller tryk + og −, for at se mere eller mindre af verdenen.</p>
   <p class="taps">Træk med venstre tommel for at gå. Vælg værktøj eller magi, og brug det med den lyserøde knap. Tryk på Byg for at bygge, og på luppen for at se mere eller mindre.</p>
   <div id="old" hidden><p id="oldsay"></p><button id="oldyes">Ja, hent den</button><button id="oldno"></button></div>
   <div id="mode" hidden>

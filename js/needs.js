@@ -1,28 +1,48 @@
-// Sult, tørst og træthed, og det man gør ved dem: spise, drikke, stege og sove. Alle satser er pr. sekund, og et døgn er 480 sekunder.
+// Sult, tørst, træthed, kulde og sygdom, og det man gør ved dem: spise, drikke, stege, sove og bruge urter. Alle satser er pr. sekund, og et døgn er 480 sekunder.
 const NEEDS = {
   food: { name: 'mad', rate: .08, empty: .22, low: ['Du er sulten. Find bær, eller gå på jagt', 'Du sulter og mister liv'] },
   water: { name: 'vand', rate: .13, empty: .35, low: ['Du er tørstig. Gå hen til en sø og drik', 'Du er ved at tørste ihjel'] },
+  warm: { name: 'varme', rate: 0, empty: .3, low: ['Du fryser. Find et bål eller et hus', 'Du er ved at fryse ihjel'] },
   rest: { name: 'hvile', rate: .125, empty: 0, low: ['Du er træt. Byg en seng, og sov', 'Du er udmattet og kan næsten ikke gå'] },
 };
 const MEALS = {
   blue: { mana: 25, food: 3 }, red: { hp: 25, food: 6 }, berry: { food: 9, water: 5 },
-  meat: { food: 12, hp: -10 }, cooked: { food: 45, hp: 5 },
+  meat: { food: 12, hp: -6 }, cooked: { food: 45, hp: 5 },
 };
 const HOME = { most: 140, heal: 3, hunger: .6 }; // inde i et lukket hus heler man hurtigere og bliver langsommere sulten
+
+// Kulde: hvor meget varme man vinder eller mister pr. sekund. Kappen holder på varmen.
+const HEAT = { forest: [.5, -.16], cave: [-.12, -.12], frost: [-.3, -.55], fire: 2.5, near: 58, cloak: [1, .5, .25] };
+const CLOAK = [5, 10], CLOAKS = ['', 'skindkappe', 'vinterkappe'];
+// Sygdomme går over af sig selv efter et stykke tid (sekunder), hurtigere hjemme, eller med en urt.
+const ILLS = {
+  wound: { name: 'Betændt sår', time: 600, got: 'Dit sår er betændt. Du heler ikke, før det er væk. En urt hjælper', done: 'Dit sår er helet' },
+  belly: { name: 'Ondt i maven', time: 240, got: 'Du har fået ondt i maven. Du bliver hurtigt sulten og tørstig. En urt hjælper', done: 'Din mave har det godt igen' },
+  cold: { name: 'Forkølet', time: 480, got: 'Du er blevet forkølet. Hold dig varm, og hvil dig. En urt hjælper', done: 'Du er ikke forkølet mere' },
+};
+// Så mange døgn holder maden sig frisk i tasken. I en kiste går det fire gange så langsomt.
+const FRESH = { berry: 2, meat: 1, cooked: 3 }, ROTTEN = 1.6, COOL = .25;
 
 class Needs {
   constructor(scene, state, say) {
     Object.assign(this, { scene, state, say, home: false, next: 0, told: {} });
     const $ = id => document.getElementById(id);
-    this.ui = { row: $('needs'), hint: $('hint'), home: $('home') };
+    this.ui = { row: $('needs'), hint: $('hint'), home: $('home'), ills: $('ills'), frost: $('frost'), chest: $('chest') };
+    for (const b of this.ui.ills.children) b.onclick = () => { b.blur(); if (this.state.playing) this.say(`${ILLS[b.dataset.k].name}: ${b.dataset.k === 'cold' ? 'du bliver hurtigt træt. Hold dig varm' : b.dataset.k === 'belly' ? 'du bliver hurtigt sulten og tørstig' : 'du heler ikke'}. ${this.state.bag.herb ? 'Tryk på urten i tasken' : 'Find en urt med hvide blomster'}`, 4500); };
+    this.chestUi();
   }
   load(data) {
     for (const k of Object.keys(NEEDS)) { const v = data?.[k]; this.state[k] = Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 100; }
+    const pos = v => Number.isFinite(+v) ? Math.max(0, +v) : 0;
+    this.state.ill = Object.fromEntries(Object.keys(ILLS).map(k => [k, Math.min(ILLS[k].time, pos(data?.ill?.[k]))]));
+    this.state.age = Object.fromEntries(Object.keys(FRESH).map(k => [k, pos(data?.age?.[k])]));
+    this.state.cloak = [1, 2].includes(data?.cloak) ? data.cloak : 0;
+    this.chilled = 0; this.fire = false; this.shut();
     this.told = {}; this.home = false; this.next = 0; this.shown = ''; this.draw();
   }
-  save() { return Object.fromEntries(Object.keys(NEEDS).map(k => [k, Math.round(this.state[k] * 10) / 10])); }
+  save() { const cut = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v > 0).map(([k, v]) => [k, Math.round(v * 1000) / 1000])); return { ill: cut(this.state.ill), age: cut(this.state.age), cloak: this.state.cloak, ...Object.fromEntries(Object.keys(NEEDS).map(k => [k, Math.round(this.state[k] * 10) / 10])) }; }
   draw() {
-    const { state } = this, shown = Object.keys(NEEDS).map(k => Math.ceil(state[k])).join() + this.home;
+    const { state } = this, shown = Object.keys(NEEDS).map(k => Math.ceil(state[k])).join() + this.home + Object.keys(ILLS).map(k => +(state.ill[k] > 0));
     if (shown === this.shown) return;
     this.shown = shown;
     for (const d of this.ui.row.children) {
@@ -32,16 +52,19 @@ class Needs {
       d.setAttribute('aria-label', `${NEEDS[k].name}: ${v} af 100`);
     }
     this.ui.home.hidden = !this.home;
+    for (const b of this.ui.ills.children) b.hidden = !(state.ill[b.dataset.k] > 0);
+    this.ui.frost.style.opacity = Math.max(0, Math.min(1, (35 - state.warm) / 35));
   }
 
   // Hvor meget sult, tørst og træthed sinker en, og hvor godt man heler.
-  get speed() { const s = this.state; return Math.max(.55, (s.food < 20 ? .85 : 1) * (s.water < 20 ? .85 : 1) * (s.rest < 20 ? (s.rest <= 0 ? .65 : .82) : 1)); }
-  get heal() { const s = this.state; return s.food < 25 || s.water < 25 ? 0 : (this.home ? HOME.heal : 1) * (s.food > 70 && s.water > 70 ? 1.5 : 1); }
-  get mana() { const r = this.state.rest; return r <= 0 ? .2 : r < 25 ? .5 : 1; }
+  get speed() { const s = this.state; return Math.max(.55, (s.food < 20 ? .85 : 1) * (s.water < 20 ? .85 : 1) * (s.rest < 20 ? (s.rest <= 0 ? .65 : .82) : 1) * (s.warm < 20 ? .85 : 1) * (s.ill.cold > 0 || s.ill.wound > 0 ? .92 : 1)); }
+  get heal() { const s = this.state; return s.food < 25 || s.water < 25 || s.warm < 20 || s.ill.wound > 0 || s.ill.belly > 0 ? 0 : (s.ill.cold > 0 ? .5 : 1) * (this.home ? HOME.heal : 1) * (s.food > 70 && s.water > 70 ? 1.5 : 1); }
+  get mana() { const r = this.state.rest; return (r <= 0 ? .2 : r < 25 ? .5 : 1) * (this.state.ill.cold > 0 ? .6 : 1); }
 
   // Et hus er et rum, der er helt lukket af vægge og døre.
   indoors(x = this.state.x, y = this.state.y - 2) {
     const top = this.scene.builder.top, wall = (a, b) => { const p = top.get(a + ',' + b); return !!p && !!PIECES[p.k].joins; };
+    this.hearth = false;
     const sx = Math.floor(x / T), sy = Math.floor(y / T), seen = new Set([sx + ',' + sy]), q = [[sx, sy]];
     if (wall(sx, sy)) return this.home;
     while (q.length) {
@@ -49,6 +72,7 @@ class Needs {
       for (const [c, d] of [[a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]]) {
         const k = c + ',' + d;
         if (seen.has(k) || wall(c, d)) continue;
+        if (top.get(k)?.k === 'hearth') this.hearth = true;
         if (seen.size >= HOME.most) return false;
         seen.add(k); q.push([c, d]);
       }
@@ -56,19 +80,125 @@ class Needs {
     return true;
   }
 
+  // Et bål varmer, når man står ved det. Inde i et hus varmer det hele rummet.
+  byFire() {
+    const { x, y } = this.state, by = (a, b) => Math.hypot(a - x, b - y) < HEAT.near;
+    if (this.home && this.hearth) return true;
+    for (const b of this.scene.builder.top.values()) if (b.k === 'hearth' && by(b.tx * T + 8, b.ty * T + 12)) return true;
+    return this.scene.flicker.some(o => by(o.x, o.y));
+  }
+  get heat() {
+    const { area, time, cloak } = this.state, base = HEAT[area][time >= NIGHT.dusk && time < NIGHT.dawn ? 1 : 0];
+    if (this.fire) return HEAT.fire;
+    if (base > 0) return base;
+    if (this.home && area !== 'frost') return .15;
+    return base * HEAT.cloak[cloak] * (this.home ? .2 : 1);
+  }
+  fall(k) {
+    const { ill } = this.state, was = ill[k] > 0;
+    ill[k] = ILLS[k].time;
+    if (!was) { this.say(ILLS[k].got, 6000); Sound.play('no'); }
+    this.draw(); Save.touch();
+  }
+  heals(sec) {
+    const { ill, warm } = this.state;
+    for (const k of Object.keys(ILLS)) if (ill[k] > 0 && (k !== 'cold' || warm >= 40)) {
+      ill[k] = Math.max(0, ill[k] - sec * (this.home ? 2 : 1));
+      if (!ill[k]) { this.say(ILLS[k].done, 3500); Save.touch(); }
+    }
+  }
+  recover() { for (const k of Object.keys(ILLS)) this.state.ill[k] = 0; this.state.warm = Math.max(this.state.warm, 70); this.chilled = 0; }
+  cure() {
+    const { state, scene } = this, k = Object.keys(ILLS).find(k => state.ill[k] > 0);
+    if (!state.playing || scene.night.fainting || scene.leaving) return;
+    if (!state.bag.herb) return this.say('Du har ingen urter. De har hvide blomster');
+    if (!k) return this.say('Du er ikke syg. Gem urten, til du får brug for den', 3000);
+    state.bag.herb--; state.ill[k] = 0; Sound.play('sprout'); scene.sparks.bitGreen.explode(14, state.x, state.y - 10);
+    this.say(ILLS[k].done, 3000); this.draw(); scene.belt.changed();
+  }
+  // Skind bliver til en kappe, der holder på varmen.
+  sew() {
+    const { state, scene } = this, n = CLOAK[state.cloak];
+    if (!state.playing || scene.night.fainting || scene.leaving) return;
+    if (!n) return this.say('Du har allerede den varmeste kappe');
+    if (state.bag.pelt < n) return this.say(`En ${CLOAKS[state.cloak + 1]} koster ${n} skind. Du har ${state.bag.pelt}`, 3000);
+    state.bag.pelt -= n; state.cloak++; Sound.play('craft');
+    this.say(state.cloak === 1 ? 'Du har syet en skindkappe. Nu fryser du kun halvt så hurtigt' : 'Du har syet en vinterkappe. Nu kan du klare dig længe på Frostsletten', 5000);
+    scene.belt.changed();
+  }
+
+  // Maden bliver ældre. Gammel mad kan man få ondt i maven af, og til sidst må den smides ud.
+  older(days, box) {
+    const has = box ? box.has : this.state.bag, age = box ? box.age : this.state.age, gone = [];
+    let turned = false;
+    for (const k of Object.keys(FRESH)) {
+      if (!has[k]) { age[k] = 0; continue; }
+      const was = age[k] || 0; age[k] = was + days / FRESH[k] * (box ? COOL : 1);
+      if (was < 1 && age[k] >= 1) turned = true;
+      if (age[k] >= ROTTEN) { has[k] = 0; age[k] = 0; gone.push({ berry: 'bær', meat: 'rå kød', cooked: 'stegte kød' }[k]); }
+    }
+    if (box) return;
+    if (gone.length) this.say(`Dine ${gone.join(' og ')} er rådnet, og du smed det væk`.replace('Dine rå', 'Dit rå').replace('Dine stegte', 'Dit stegte'), 5000);
+    else if (turned) this.say('Noget af din mad er ved at blive dårlig. I en kiste holder den længere', 5000);
+    if (gone.length || turned) this.scene.belt.changed();
+  }
+  // Ny mad blandes med den, man har, så alderen bliver et gennemsnit.
+  mix(has, age, k, n, old) { if (FRESH[k]) age[k] = ((age[k] || 0) * has[k] + old * n) / (has[k] + n); }
+  stale(k, age = this.state.age) { return !!FRESH[k] && age[k] >= 1; }
+
+  // Kisten: tryk på en ting for at flytte den.
+  chestUi() {
+    const { chest } = this.ui, one = q => chest.querySelector(q);
+    this.lot = Infinity;
+    for (const b of one('#lots').children) b.onclick = () => { this.lot = +b.dataset.n || Infinity; this.drawChest(); };
+    one('#shut').onclick = () => this.shut();
+    addEventListener('keydown', e => { if (!chest.hidden && !e.repeat && (e.code === 'Escape' || e.code === 'KeyE')) this.shut(); });
+    chest.onclick = e => { if (e.target === chest) this.shut(); };
+  }
+  open(b) {
+    const { state } = this, now = state.day + state.time;
+    b.box ||= { has: {}, age: {}, at: now };
+    this.older(Math.max(0, now - b.box.at), b.box); b.box.at = now;
+    this.box = b.box; state.playing = false; this.ui.chest.hidden = false; Sound.play('place');
+    this.drawChest(); this.ui.chest.querySelector('#shut').focus();
+  }
+  shut() { if (this.ui.chest.hidden) return; this.ui.chest.hidden = true; this.box = null; this.state.playing = true; document.activeElement?.blur(); this.scene.belt.changed(); }
+  drawChest() {
+    const { chest } = this.ui, { bag, age } = this.state, { box } = this;
+    for (const b of chest.querySelector('#lots').children) b.setAttribute('aria-pressed', (+b.dataset.n || Infinity) === this.lot);
+    for (const [id, has, old, to, toOld] of [['#inbox', box.has, box.age, bag, age], ['#inbag', bag, age, box.has, box.age]]) {
+      const list = chest.querySelector(id), rows = Object.keys(bag).filter(k => has[k] > 0);
+      list.replaceChildren(...rows.map(k => {
+        const b = document.createElement('button'), img = new Image(), n = document.createElement('span');
+        img.src = this.scene.icon('item_' + k); img.alt = ''; n.textContent = has[k]; b.append(img, n); b.classList.toggle('stale', this.stale(k, old));
+        b.setAttribute('aria-label', `Flyt ${this.scene.items[k]}: ${has[k]}`); b.title = this.scene.items[k];
+        b.onclick = () => { const m = Math.min(this.lot, has[k]); to[k] ||= 0; this.mix(to, toOld, k, m, old[k] || 0); to[k] += m; has[k] -= m; Sound.play('pick'); this.drawChest(); Save.touch(); };
+        return b;
+      }));
+      if (!rows.length) list.textContent = id === '#inbox' ? 'Kisten er tom' : 'Tasken er tom';
+    }
+  }
+
   update(dt) {
     const { state, scene } = this;
-    if ((this.next -= dt) <= 0) { this.next = .5; this.home = this.indoors(); }
+    if ((this.next -= dt) <= 0) { this.next = .5; this.home = this.indoors(); this.fire = this.byFire(); }
     let loss = 0;
+    const { ill } = state, tired = { food: ill.belly > 0 ? 2 : 1, water: ill.belly > 0 ? 2 : 1, rest: ill.cold > 0 ? 1.7 : 1 };
+    state.warm = Math.min(100, state.warm + this.heat * dt);
+    // Fryser man længe nok, bliver man forkølet.
+    this.chilled = state.warm < 20 ? this.chilled + dt : Math.max(0, this.chilled - dt);
+    if (this.chilled > 40) { this.chilled = 0; if (!ill.cold) this.fall('cold'); else ill.cold = ILLS.cold.time; }
+    this.heals(dt); this.older(dt / NIGHT.day);
+    if (ill.wound > 0 && state.hp > 20) state.hp -= .05 * dt;
     for (const [k, n] of Object.entries(NEEDS)) {
-      state[k] = Math.max(0, state[k] - n.rate * dt * (this.home ? HOME.hunger : 1));
+      state[k] = Math.max(0, state[k] - n.rate * dt * (this.home ? HOME.hunger : 1) * (tired[k] || 1));
       const level = state[k] <= 0 ? 2 : state[k] < 25 ? 1 : 0;
       if (level > (this.told[k] || 0)) { this.say(n.low[level - 1], 4500); Sound.play('no'); }
       this.told[k] = level;
       if (!state[k]) loss += n.empty;
     }
     this.draw();
-    if (loss) { state.hp = Math.max(0, state.hp - loss * dt); if (state.hp <= 0) scene.night.faint(state.water <= 0 ? 'tørst' : 'sult'); }
+    if (loss) { state.hp = Math.max(0, state.hp - loss * dt); if (state.hp <= 0) scene.night.faint(state.warm <= 0 ? 'kulde' : state.water <= 0 ? 'tørst' : 'sult'); }
   }
 
   eat(k) {
@@ -80,10 +210,12 @@ class Needs {
     if (k === 'red' && state.hp > NIGHT.hp - 1 && state.food > 90) return this.say('Du har fuldt liv');
     if (k !== 'blue' && k !== 'red' && state.food > 96) return this.say('Du er mæt');
     if (m.hp < 0 && state.hp <= 15) return this.say('Du er for svag til at spise råt kød. Steg det ved et bål');
+    const bad = this.stale(k);
     state.bag[k]--; Sound.play('eat');
     state.mana = Math.min(RULES.mana, state.mana + (m.mana || 0)); state.hp = Math.min(NIGHT.hp, state.hp + (m.hp || 0));
     state.food = Math.min(100, state.food + (m.food || 0)); state.water = Math.min(100, state.water + (m.water || 0));
-    if (k === 'meat') this.say('Råt kød gør ondt i maven. Steg det ved et bål', 3500);
+    if (k === 'meat') this.say('Råt kød er ikke sundt. Steg det ved et bål', 3500);
+    if (Math.random() < (bad ? .8 : k === 'meat' ? .5 : 0)) this.fall('belly');
     scene.sparks[k === 'blue' ? 'bitCrystal' : 'bitLeaf'].explode(10, state.x, state.y - 14);
     this.draw(); scene.night.draw(); scene.belt.changed();
   }
@@ -99,9 +231,9 @@ class Needs {
     if (night.nearest(110)) return null;
     let best = null, d = 30;
     for (const b of scene.builder.top.values()) {
-      if (b.k !== 'hearth' && b.k !== 'bed') continue;
+      if (!['hearth', 'bed', 'chest'].includes(b.k)) continue;
       const x = b.tx * T + 8, y = b.ty * T + 10, m = Math.hypot(x - state.x, y - state.y);
-      if (m < d && (b.k === 'bed' || state.bag.meat)) { d = m; best = { do: b.k === 'bed' ? 'sleep' : 'cook', x, y: y - (b.k === 'bed' ? 24 : 18), text: b.k === 'bed' ? 'Sov' : 'Steg kød' }; }
+      if (m < d && (b.k !== 'hearth' || state.bag.meat)) { d = m; best = { b, x, ...{ bed: { do: 'sleep', y: y - 24, text: 'Sov' }, hearth: { do: 'cook', y: y - 18, text: 'Steg kød' }, chest: { do: 'open', y: y - 12, text: 'Åbn kiste' } }[b.k] }; }
     }
     if (best && !(t && Math.hypot(t.x - state.x, t.y - state.y) < d - 6)) return best;
     if (state.water > 96 || (t && state.water > 30) || (state.tool === 'bow' && scene.life.nearest(165))) return null;
@@ -121,7 +253,8 @@ class Needs {
     const { state, scene } = this;
     scene.turn(s.x - state.x, s.y + 12 - state.y);
     if (s.do === 'drink') { state.water = Math.min(100, state.water + 20); Sound.play('drink'); scene.sparks.bitCrystal.explode(6, s.x, s.y + 6); this.draw(); Save.touch(); return 550; }
-    if (s.do === 'cook') { state.bag.meat--; state.bag.cooked++; Sound.play('sizzle'); scene.sparks.bitFire.explode(8, s.x, s.y + 8); scene.cooked(); return 900; }
+    if (s.do === 'open') { if (fresh) this.open(s.b); return 400; }
+    if (s.do === 'cook') { this.mix(state.bag, state.age, 'cooked', 1, this.stale('meat') ? .8 : 0); state.bag.meat--; state.bag.cooked++; Sound.play('sizzle'); scene.sparks.bitFire.explode(8, s.x, s.y + 8); scene.cooked(); return 900; }
     if (fresh) this.sleep();
     return 900;
   }
@@ -139,13 +272,19 @@ class Needs {
       for (const k of ['food', 'water']) state[k] = Math.max(Math.min(state[k], 8), state[k] - NEEDS[k].rate * sec * (home ? .4 : .6));
       up('rest', late ? (home ? 100 : 60) : home ? 50 : 30, 100);
       up('mana', late ? (home ? 100 : 50) : home ? 30 : 15, RULES.mana);
-      if (state.food > 8 && state.water > 8) up('hp', late ? (home ? 60 : 25) : home ? 20 : 8, NIGHT.hp);
+      if (state.food > 8 && state.water > 8) up('hp', (late ? (home ? 60 : 25) : home ? 20 : 8) * (state.ill.wound > 0 ? .3 : 1), NIGHT.hp);
       if (late) { state.day++; state.time = 0; night.phase = 'day'; } else state.time = Math.min(.999, state.time + part);
+      // Varmen følger stedet: hjemme eller ved et bål holder man den, ude i kulden gør man ikke.
+      this.home = home; this.fire = this.byFire();
+      state.warm = Math.max(5, Math.min(100, state.warm + this.heat * sec * .5));
+      if (state.warm < 20) this.fall('cold');
+      this.heals(sec); this.older(part);
       for (const t of scene.gather) if (t.gone) t.gone -= sec * 1000; // det gror, mens man sover
       night.settle(); scene.life.settle(); this.draw(); night.draw(); scene.belt.changed(); Save.touch();
       scene.cameras.main.fadeIn(900);
       if (late) Sound.play('dawn');
-      this.say(home ? (late ? `Godmorgen. Du sov trygt i dit hus. Dag ${state.day}` : 'Du tog en god lur i dit hus') : (late ? 'Du sov uroligt under åben himmel. I et lukket hus sover du bedre' : 'Du hvilede dig lidt. I et lukket hus sover du bedre'), 5000);
+      if (state.warm < 20) this.say('Du frøs hele natten og er blevet forkølet. Sov i et hus eller ved et bål', 6000);
+      else this.say(home ? (late ? `Godmorgen. Du sov trygt i dit hus. Dag ${state.day}` : 'Du tog en god lur i dit hus') : (late ? 'Du sov uroligt under åben himmel. I et lukket hus sover du bedre' : 'Du hvilede dig lidt. I et lukket hus sover du bedre'), 5000);
     });
   }
 }

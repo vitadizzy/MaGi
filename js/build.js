@@ -10,6 +10,7 @@ const PIECES = {
   lamp: { name: 'Magisk lampe', cost: { stone: 1, crystal: 1 }, solid: true, glow: 'glowBlue' },
   hearth: { name: 'Bål', cost: { wood: 3, stone: 2 }, solid: true, glow: 'glowFire' },
   bed: { name: 'Seng', cost: { wood: 8 }, solid: true },
+  chest: { name: 'Kiste', cost: { wood: 10 }, solid: true },
 };
 const NAMES = { wood: 'træ', stone: 'sten', crystal: 'krystaller' };
 const amount = (i, n) => `${n} ${n === 1 ? { crystal: 'krystal' }[i] || NAMES[i] : NAMES[i]}`;
@@ -29,6 +30,7 @@ class Builder {
       if (e.code === 'KeyB') this.toggle();
       if (e.code === 'Escape' && this.on) this.toggle();
       const n = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+      if (e.code === 'KeyX' && this.on) this.choose('remove');
       if (n && this.on) this.choose(this.ui.list.children[(+n[1] || 10) - 1].dataset.k);
     });
     const area = $('game');
@@ -101,6 +103,7 @@ class Builder {
       if (Math.hypot(tx * T + 8 - this.state.x, ty * T + 8 - this.state.y) > 96) { if (loud) this.say('Gå tættere på'); return; }
       const key = tx + ',' + ty, layer = this.top.has(key) ? this.top : this.floor.has(key) ? this.floor : null;
       if (!layer) { if (loud) this.say('Her er ikke noget at fjerne'); return; }
+      if (Object.values(layer.get(key).box?.has || {}).some(n => n > 0)) { if (loud) this.say('Tøm kisten først'); return; }
       for (const [i, n] of Object.entries(PIECES[layer.get(key).k].cost)) this.state.bag[i] += n;
       this.drop(layer, key); Sound.play('undo');
     } else {
@@ -169,6 +172,19 @@ class Builder {
     const out = {};
     for (const layer of [this.floor, this.top]) for (const [key, b] of layer) out[b.k] = (out[b.k] ? out[b.k] + ' ' : '') + key;
     return out;
+  }
+  // Det, der ligger i kisterne: antal, hvor gammel maden er, og hvornår der sidst blev kigget.
+  chests() {
+    const out = {};
+    for (const [key, b] of this.top) if (b.box) { const has = Object.fromEntries(Object.entries(b.box.has).filter(([, n]) => n > 0)); if (Object.keys(has).length) out[key] = { has, age: b.box.age, at: b.box.at }; }
+    return out;
+  }
+  fill(data) {
+    for (const [key, c] of Object.entries(data || {})) {
+      const b = this.top.get(key); if (b?.k !== 'chest') continue;
+      const n = v => Math.max(0, Math.floor(+v || 0)), clean = (o, f) => Object.fromEntries(Object.keys(this.state.bag).filter(k => +o?.[k] > 0).map(k => [k, f(o[k])]));
+      b.box = { has: clean(c?.has, n), age: clean(c?.age, v => +v), at: Number.isFinite(c?.at) ? c.at : this.state.day + this.state.time };
+    }
   }
   load(data) {
     for (const layer of [this.floor, this.top]) for (const key of [...layer.keys()]) this.drop(layer, key);

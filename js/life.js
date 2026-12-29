@@ -1,7 +1,7 @@
 // Dyr og småliv: harer og hjorte, man kan jage, sommerfugle og sne.
 const PREY = {
-  hare: { hp: 1, meat: 1, run: 105, fear: 46, tall: 9 },
-  deer: { hp: 4, meat: 3, run: 100, fear: 105, tall: 22 },
+  hare: { hp: 1, meat: 1, pelt: 1, run: 105, fear: 46, tall: 9 },
+  deer: { hp: 4, meat: 3, pelt: 2, run: 100, fear: 105, tall: 22 },
 };
 const WILD = { forest: { hare: ['hare', 22], deer: ['deer', 9] }, frost: { hare: ['snowhare', 16], deer: ['reindeer', 6] } };
 const BACK = 2; // så mange døgn går der, før der kommer et nyt dyr, hvor man har nedlagt et
@@ -55,6 +55,7 @@ class Life {
     c.gone = true; c.img.destroy(); this.all = this.all.filter(o => o !== c);
     ((this.hunted[state.area] ||= {})[c.kind] ||= []).push(state.day + state.time);
     for (let i = 0; i < c.k.meat; i++) scene.night.leaveLoot('meat', c, i);
+    for (let i = 0; i < c.k.pelt; i++) scene.night.leaveLoot('pelt', c, c.k.meat + i);
     Save.touch();
   }
   update(dt, now) {

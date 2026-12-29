@@ -82,6 +82,7 @@ const World = (() => {
     rock1: { gives: 'stone', hits: 5, n: 3, hw: 11, hh: 5, base: 20 }, rock2: { gives: 'stone', hits: 5, n: 3, hw: 11, hh: 5, base: 20 },
     crystal: { gives: 'crystal', hits: 4, n: 2, hw: 10, hh: 4, base: 29, glow: 'glowBlue' }, rose: { gives: 'crystal', hits: 4, n: 2, hw: 10, hh: 4, base: 29, glow: 'glowPink' },
     shroomA: { gives: 'shroom', item: 'blue', hits: 1, n: 1, hw: 0, hh: 0, base: 17, glow: 'glowBlue' }, shroomB: { gives: 'shroom', item: 'red', hits: 1, n: 1, hw: 0, hh: 0, base: 17 },
+    herb: { gives: 'herb', item: 'herb', hits: 1, n: 1, hw: 0, hh: 0, base: 13 },
     bush: { gives: 'berry', item: 'berry', yield: 2, hits: 1, n: 1, hw: 0, hh: 0, base: 17, bare: 'bushBare' }, frostbush: { gives: 'berry', item: 'berry', yield: 2, hits: 1, n: 1, hw: 0, hh: 0, base: 17, bare: 'frostbushBare' },
     tuft: { hw: 0, hh: 0, base: 5 },
     frostpine: { gives: 'wood', hits: 7, n: 4, hw: 5, hh: 4, base: 66 }, snowrock: { gives: 'stone', hits: 5, n: 3, hw: 11, hh: 5, base: 20 },
@@ -169,7 +170,7 @@ const World = (() => {
     const list = placeAll();
     if (now === 'cave') return list;
     let n = 0;
-    const rnd = () => hash(n++, 91, now.length), bushes = [], kind = now === 'frost' ? 'frostbush' : 'bush';
+    const rnd = () => hash(n++, 91, now.length), bushes = []; let kind = now === 'frost' ? 'frostbush' : 'bush';
     const put = (want, gap, at) => { for (let i = 0, got = 0; i < 1500 && got < want; i++) {
       const [x, y] = at().map(Math.round);
       if (x < 70 || y < 96 || x > A.w - 70 || y > A.h - 60 || shore(x, y) < 10 || pathDist(x, y) < 18 || A.camps.some(c => Math.hypot(c.x - x, c.y - y) < 120)) continue;
@@ -179,6 +180,10 @@ const World = (() => {
     } };
     if (now === 'forest') put(9, 70, () => { const a = rnd() * 6.28, r = 90 + rnd() * 300; return [START.x + Math.cos(a) * r, START.y + Math.sin(a) * r]; });
     put(now === 'forest' ? 42 : 14, 210, () => [rnd() * A.w, rnd() * A.h]);
+    // Lægeurter er sjældne, men et par stykker gror inden for rækkevidde af starten.
+    kind = 'herb';
+    if (now === 'forest') put(3, 60, () => { const a = rnd() * 6.28, r = 160 + rnd() * 330; return [START.x + Math.cos(a) * r, START.y + Math.sin(a) * r]; });
+    put(now === 'forest' ? 18 : 6, 150, () => [rnd() * A.w, rnd() * A.h]);
     return [...list, ...bushes];
   };
   const placeAll = () => {

@@ -49,7 +49,7 @@ class Toolbelt {
   }
   // Hvorfor værktøjet i hånden ikke kan bruges på tingen, ellers en tom tekst.
   problem(gives) {
-    if (gives === 'shroom' || gives === 'berry') return '';
+    if (gives === 'shroom' || gives === 'berry' || gives === 'herb') return '';
     const k = this.fit(gives);
     if (!this.has(k)) return `Du har ingen ${TOOLS[k].name.toLowerCase()}. Den koster ${this.price(k)}, eller brug besværgelsen`;
     return k === 'wand' ? this.short(k) : '';

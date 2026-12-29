@@ -1,12 +1,12 @@
 {
   const $ = id => document.getElementById(id);
-  const ITEMS = { wood: 'Træ', stone: 'Sten', crystal: 'Krystaller', blue: 'Blå svampe', red: 'Røde svampe', berry: 'Bær', meat: 'Råt kød', cooked: 'Stegt kød' };
-  const PLUCK = g => g === 'shroom' || g === 'berry', EDIBLE = Object.keys(MEALS), CRAFTED = ['axe', 'sledge', 'bow'];
+  const ITEMS = { wood: 'Træ', stone: 'Sten', crystal: 'Krystaller', blue: 'Blå svampe', red: 'Røde svampe', berry: 'Bær', meat: 'Råt kød', cooked: 'Stegt kød', herb: 'Urter', pelt: 'Skind' };
+  const PLUCK = g => g === 'shroom' || g === 'berry' || g === 'herb', EDIBLE = Object.keys(MEALS), TAPS = { herb: 'Tag en urt (H)', pelt: 'Sy en kappe (K)' }, EXTRA = ['berry', 'meat', 'cooked', 'herb', 'pelt'], CRAFTED = ['axe', 'sledge', 'bow'];
   const SPEED = 88, REACH = 30;
-  const REGROW = { wood: 360e3, stone: 480e3, crystal: 1800e3, blue: 1200e3, red: 180e3, berry: 420e3 }, MAX_LOOSE = 200;
+  const REGROW = { wood: 360e3, stone: 480e3, crystal: 1800e3, blue: 1200e3, red: 180e3, berry: 420e3, herb: 900e3 }, MAX_LOOSE = 200;
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   let saved = null;
-  const state = { area: 'forest', areas: {}, x: World.START.x, y: World.START.y, bag: { wood: 0, stone: 0, crystal: 0, blue: 0, red: 0, berry: 0, meat: 0, cooked: 0 }, mode: null, food: 100, water: 100, rest: 100, known: {}, hp: NIGHT.hp, time: .05, day: 1, mana: RULES.mana, tools: { axe: 0, sledge: 0, bow: 0 }, tool: 'wand', playing: false };
+  const state = { area: 'forest', areas: {}, x: World.START.x, y: World.START.y, bag: { wood: 0, stone: 0, crystal: 0, blue: 0, red: 0, berry: 0, meat: 0, cooked: 0, herb: 0, pelt: 0 }, mode: null, food: 100, water: 100, warm: 100, rest: 100, ill: {}, age: {}, cloak: 0, known: {}, hp: NIGHT.hp, time: .05, day: 1, mana: RULES.mana, tools: { axe: 0, sledge: 0, bow: 0 }, tool: 'wand', playing: false };
   // Hvor stort verdenen vises. Standarden følger skærmen, og spillerens eget valg huskes på enheden.
   const ZOOMS = [1.5, 2, 3, 4], ZKEY = 'magisk-skov-zoom', CELL = 64, BLOCK = 256, TILE = 128;
   let zoom = null; try { zoom = ZOOMS.find(z => z === +localStorage.getItem(ZKEY)) || null; } catch {}
@@ -15,7 +15,8 @@
   const drawBag = got => {
     for (const li of $('bag').children) {
       const k = li.dataset.k;
-      li.hidden = !state.bag[k] && ['berry', 'meat', 'cooked'].includes(k);
+      li.hidden = !state.bag[k] && EXTRA.includes(k);
+      li.classList.toggle('stale', state.age[k] >= 1);
       li.querySelector('span').textContent = state.bag[k];
       (li.querySelector('button') || li).setAttribute('aria-label', `${ITEMS[k]}: ${state.bag[k]}`);
       if (k === got) { li.classList.remove('pop'); void li.offsetWidth; li.classList.add('pop'); }
@@ -60,6 +61,7 @@
       this.night = new Night(this, state, (...a) => this.builder.say(...a), calm);
       this.life = new Life(this, state, calm);
       this.needs = new Needs(this, state, (...a) => this.builder.say(...a));
+      this.icon = icon; this.items = ITEMS;
       this.cooked = () => { drawBag('cooked'); Save.touch(); }; this.ended = ended;
       this.savedAt = { x: state.x, y: state.y, now: 0 };
       this.restore(saved);
@@ -131,7 +133,7 @@
       if (data?.mode === 'hard' && data.hp <= 0) data = null; // man døde på Hård, lige før siden blev lukket
       // Verdener fra før der var et valg fortsætter på Normal. En helt ny verden spørger.
       state.mode = !data || data.mode === null ? null : data.mode === 'hard' ? 'hard' : 'normal';
-      state.news = !!data && data.food === undefined;
+      state.news = !data ? 0 : data.food === undefined ? 1 : data.warm === undefined ? 2 : 0;
       // Skoven ligger yderst i det gemte, som den altid har gjort. De nye områder ligger under areas.
       state.areas = { forest: data, cave: data?.areas?.cave, frost: data?.areas?.frost };
       const area = Object.hasOwn(World.AREAS, data?.area ?? '') ? data.area : 'forest';
@@ -153,7 +155,7 @@
     // Det, der skal huskes om området, man står i.
     pack() {
       return {
-        built: this.builder.read(), loose: this.loose.map(d => `${d.item}:${Math.round(d.x)},${Math.round(d.y)}`),
+        chests: this.builder.chests(), built: this.builder.read(), loose: this.loose.map(d => `${d.item}:${Math.round(d.x)},${Math.round(d.y)}`),
         gone: this.gather.filter(t => t.gone).map(t => `${t.x},${t.y}:${t.gone}`),
       };
     }
@@ -186,10 +188,10 @@
       const gone = new Map(Array.isArray(data?.gone) ? data.gone.map(g => String(g).split(':')) : []);
       for (const t of this.gather) { const at = +gone.get(t.x + ',' + t.y); if (at) this.clear(t, Math.min(at, Date.now())); }
       for (const l of Array.isArray(data?.loose) ? data.loose.slice(-MAX_LOOSE) : []) {
-        const m = /^(wood|stone|crystal|meat):(\d+),(\d+)$/.exec(l);
+        const m = /^(wood|stone|crystal|meat|pelt):(\d+),(\d+)$/.exec(l);
         if (m) this.lay(m[1], +m[2], +m[3]);
       }
-      this.builder.load(data?.built);
+      this.builder.load(data?.built); this.builder.fill(data?.chests);
       this.rune.setVisible(id === 'forest');
       for (const f of this.flies) f.s.setVisible(id === 'forest');
       for (const s of this.shine) [s.x, s.y] = s.at();
@@ -285,7 +287,9 @@
       if ((item === 'blue' || item === 'red') && !state.bag.blue && !state.bag.red) this.builder.say('Tryk på svampen i tasken for at spise den. Blå giver mana, røde giver liv', 6000);
       if (item === 'berry' && !state.told?.berry) { state.told = { ...state.told, berry: 1 }; this.builder.say('Tryk på bærrene i tasken, eller tryk F, for at spise', 5000); }
       if (item === 'meat' && !state.told?.meat) { state.told = { ...state.told, meat: 1 }; this.builder.say('Steg kødet ved et bål. Bål finder du under Byg', 5000); }
-      state.bag[item]++; drawBag(item); this.builder.refresh(); this.belt.draw(); Save.touch(); }
+      if (item === 'herb' && !state.told?.herb) { state.told = { ...state.told, herb: 1 }; this.builder.say('En urt! Er du syg, så tryk på den i tasken', 5000); }
+      if (item === 'pelt' && !state.told?.pelt) { state.told = { ...state.told, pelt: 1 }; this.builder.say('Skind kan blive til en varm kappe. Tryk på det i tasken', 5000); }
+      this.needs.mix(state.bag, state.age, item, 1, 0); state.bag[item]++; drawBag(item); this.builder.refresh(); this.belt.draw(); Save.touch(); }
 
     // Om knappen høster det, man står ved, eller bruger den valgte kampbesværgelse.
     harvests(t) {
@@ -354,7 +358,7 @@
     }
 
     bits(t, n) {
-      const g = t.k.gives, bit = g === 'berry' ? 'bitLeaf' : g === 'shroom' ? (t.kind === 'shroomA' ? 'bitCrystal' : 'bitLeaf') : g === 'wood' ? (t.kind === 'blossom' ? 'bitLeaf' : 'bitWood') : g === 'stone' ? 'bitStone' : 'bitCrystal';
+      const g = t.k.gives, bit = g === 'berry' || g === 'herb' ? 'bitLeaf' : g === 'shroom' ? (t.kind === 'shroomA' ? 'bitCrystal' : 'bitLeaf') : g === 'wood' ? (t.kind === 'blossom' ? 'bitLeaf' : 'bitWood') : g === 'stone' ? 'bitStone' : 'bitCrystal';
       this.sparks[bit].explode(n, t.x, t.y - 9);
     }
 
@@ -412,7 +416,7 @@
         if (Math.floor(this.walked / 2) !== was) Sound.play('step');
       } else this.walked = 0;
       const step = this.walked ? [1, 0, 2, 0][Math.floor(this.walked) % 4] : 0;
-      this.hero.setTexture(this.face + step).setFlipX(this.face === 'side' && this.flip).setPosition(state.x, state.y).setDepth(state.y);
+      this.hero.setTexture(this.face + step + (state.cloak ? '_' + state.cloak : '')).setFlipX(this.face === 'side' && this.flip).setPosition(state.x, state.y).setDepth(state.y);
 
       const building = this.builder.on, fresh = c.act && !this.held, t = state.playing && !building ? this.target() : null;
       const can = state.playing && !building && !this.leaving && !this.night.fainting, spot = can ? this.needs.spot(t) : null;
@@ -421,7 +425,7 @@
       this.arrow.setVisible(!spot && !aim && this.harvests(t));
       this.held = c.act;
       if (state.playing) this.belt.rest(dt, this.needs.mana);
-      if (t) this.arrow.setTexture(this.belt.problem(t.k.gives) ? 'arrowNo' : 'arrow').setPosition(t.x, t.y - { wood: 30, stone: 27, crystal: 36, shroom: 25, berry: 24 }[t.k.gives] + (calm ? 0 : Math.sin(now / 160) * 2));
+      if (t) this.arrow.setTexture(this.belt.problem(t.k.gives) ? 'arrowNo' : 'arrow').setPosition(t.x, t.y - { wood: 30, stone: 27, crystal: 36, shroom: 25, berry: 24, herb: 22 }[t.k.gives] + (calm ? 0 : Math.sin(now / 160) * 2));
       this.builder.update(this.look, c.act);
       this.night.update(dt, now);
       this.life.update(dt, now);
@@ -485,7 +489,7 @@
     state.playing = true;
     Sound.start();
     $('intro').hidden = true; $('hud').hidden = false; $('build').hidden = false; $('zoom').hidden = false; $('tools').hidden = false;
-    if (state.news) { state.news = false; scene().builder.say('Nyt: Nu bliver du sulten, tørstig og træt. Hold øje med de tre nye bjælker', 9000); }
+    if (state.news) { scene().builder.say(state.news === 1 ? 'Nyt: Nu bliver du sulten, tørstig og træt, og du kan fryse. Hold øje med de nye bjælker' : 'Nyt: Nu kan du fryse og blive syg. Bjælken med flammen er din varme', 9000); state.news = 0; }
     else if (!state.tools.axe && !state.tools.sledge) scene().builder.say('Smadr et træ og en sten med magi, og lav så en økse', 7000);
     if (matchMedia('(pointer:coarse)').matches) Controls.showTouch();
     document.activeElement?.blur();
@@ -501,7 +505,7 @@
     mode: state.mode, ...scene().needs.save(), ...scene().life.save(), ...areas(),
   });
   const areas = () => {
-    const all = { ...state.areas, [state.area]: scene().pack() }, tidy = a => ({ built: a?.built || {}, loose: a?.loose || [], gone: a?.gone || [] });
+    const all = { ...state.areas, [state.area]: scene().pack() }, tidy = a => ({ chests: a?.chests || {}, built: a?.built || {}, loose: a?.loose || [], gone: a?.gone || [] });
     return { ...tidy(all.forest), area: state.area, areas: { cave: tidy(all.cave), frost: tidy(all.frost) } };
   };
   const icon = k => art[k].toDataURL();
@@ -512,10 +516,11 @@
     new ResizeObserver(() => { const b = $('needs').getBoundingClientRect().bottom; if (b) document.documentElement.style.setProperty('--hud', Math.round(b) + 'px'); }).observe($('hud').firstElementChild);
     $('bag').innerHTML = Object.keys(ITEMS).map(k => {
       const inside = `<img alt="" src="${icon('item_' + k)}"><span></span>`;
-      return `<li data-k="${k}">${EDIBLE.includes(k) ? `<button title="Spis (${{ blue: 'Q', red: 'R' }[k] || 'F'})">${inside}</button>` : inside}</li>`;
+      return `<li data-k="${k}">${EDIBLE.includes(k) ? `<button title="Spis (${{ blue: 'Q', red: 'R' }[k] || 'F'})">${inside}</button>` : TAPS[k] ? `<button title="${TAPS[k]}">${inside}</button>` : inside}</li>`;
     }).join('');
     for (const k of EDIBLE) { const b = $('bag').querySelector(`[data-k=${k}] button`); b.onclick = () => { scene().needs.eat(k); b.blur(); }; }
-    addEventListener('keydown', e => { if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && scene()?.needs && state.playing) { if (e.code === 'KeyQ') scene().needs.eat('blue'); if (e.code === 'KeyR') scene().needs.eat('red'); if (e.code === 'KeyF') scene().needs.meal(); } });
+    for (const [k, f] of [['herb', 'cure'], ['pelt', 'sew']]) { const b = $('bag').querySelector(`[data-k=${k}] button`); b.onclick = () => { scene().needs[f](); b.blur(); }; }
+    addEventListener('keydown', e => { if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && scene()?.needs && state.playing) { if (e.code === 'KeyQ') scene().needs.eat('blue'); if (e.code === 'KeyR') scene().needs.eat('red'); if (e.code === 'KeyF') scene().needs.meal(); if (e.code === 'KeyH') scene().needs.cure(); if (e.code === 'KeyK') scene().needs.sew(); } });
     const speaker = () => { $('sound').innerHTML = `<img alt="" src="${icon(Sound.on ? 'soundOn' : 'soundOff')}"><span>${Sound.on ? 'Slå al lyd fra' : 'Slå lyden til'}</span>`;
       $('music').innerHTML = `<img alt="" src="${icon(Sound.on && Sound.tunes ? 'musicOn' : 'musicOff')}"><span>${Sound.tunes ? 'Slå musikken fra' : 'Slå musikken til'}</span>`; $('music').disabled = !Sound.on; };
     speaker();
@@ -552,13 +557,14 @@
     for (const m of ['normal', 'hard']) $(m).onclick = () => { state.mode = m; $('mode').hidden = true; $('start').hidden = false; Save.touch(); play(); };
     $('newlife').onclick = () => { $('dead').hidden = true; choose(); };
     for (const d of $('needs').children) if (d.dataset.k) d.querySelector('img').src = icon('need_' + d.dataset.k);
+    for (const b of $('ills').children) b.firstElementChild.src = icon('ill_' + b.dataset.k);
     $('home').firstElementChild.src = icon('house');
     $('clock').innerHTML = `<img alt="Dag" src="${icon('sun')}"><img alt="Nat" src="${icon('moon')}" hidden><span></span>`;
     $('act').innerHTML = `<img alt="" src="${icon('wand')}" style="object-fit:contain">`;
     $('build').innerHTML = `<img alt="" src="${icon('house')}"><span>Byg</span>`;
     $('tools').innerHTML = Object.keys(TOOLS).map((k, i) => `<button data-k="${k}" title="${TOOLS[k].name} (${i + 1})"><img alt="" src="${icon(k)}"><small></small></button>`).join('');
     const small = k => PIECES[k]?.joins ? k + '0' : k;
-    $('pieces').innerHTML = [...Object.keys(PIECES), 'remove'].map((k, i) => `<button data-k="${k}" title="${PIECES[k]?.name || 'Fjern'} (${(i + 1) % 10})" aria-label="${PIECES[k]?.name || 'Fjern'}"><img alt="" src="${icon(small(k))}"></button>`).join('');
+    $('pieces').innerHTML = [...Object.keys(PIECES), 'remove'].map((k, i) => `<button data-k="${k}" title="${PIECES[k]?.name || 'Fjern'} (${i > 9 ? 'X' : (i + 1) % 10})" aria-label="${PIECES[k]?.name || 'Fjern'}"><img alt="" src="${icon(small(k))}"></button>`).join('');
     $('start').onclick = play;
     $('full').onclick = async () => {
       try { document.fullscreenElement ? await document.exitFullscreen() : await document.documentElement.requestFullscreen(); } catch { $('full').hidden = true; }
