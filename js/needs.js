@@ -228,15 +228,18 @@ class Needs {
   // Det, handlingsknappen kan bruges til lige her: et bål, en seng eller en sø.
   spot(t) {
     const { state, scene } = this, night = scene.night;
-    if (night.nearest(110)) return null;
+    // Ved et bål i en lejr kan man stege kød, så længe ingen har opdaget en.
+    if (night.foes.some(f => f.hunts && !f.asleep && Math.hypot(f.x - state.x, f.y - state.y) < 110)) return null;
+    const sneak = !!night.nearest(110);
     let best = null, d = 30;
+    if (state.bag.meat) for (const o of scene.flicker) { const m = Math.hypot(o.x - state.x, o.y - state.y); if (m < d) { d = m; best = { do: 'cook', x: o.x, y: o.y - 20, text: 'Steg kød' }; } }
     for (const b of scene.builder.top.values()) {
-      if (!['hearth', 'bed', 'chest'].includes(b.k)) continue;
+      if (!(sneak ? ['hearth'] : ['hearth', 'bed', 'chest']).includes(b.k)) continue;
       const x = b.tx * T + 8, y = b.ty * T + 10, m = Math.hypot(x - state.x, y - state.y);
       if (m < d && (b.k !== 'hearth' || state.bag.meat)) { d = m; best = { b, x, ...{ bed: { do: 'sleep', y: y - 24, text: 'Sov' }, hearth: { do: 'cook', y: y - 18, text: 'Steg kød' }, chest: { do: 'open', y: y - 12, text: 'Åbn kiste' } }[b.k] }; }
     }
     if (best && !(t && Math.hypot(t.x - state.x, t.y - state.y) < d - 6)) return best;
-    if (state.water > 96 || (t && state.water > 30) || (state.tool === 'bow' && scene.life.nearest(165))) return null;
+    if (sneak || state.water > 96 || (t && state.water > 30) || (state.tool === 'bow' && scene.life.nearest(165))) return null;
     for (const [a, b] of [[scene.look.x, scene.look.y], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = state.x + a * 17, y = state.y + b * 15; if (World.wet(x, y)) return { do: 'drink', x, y: y - 8, text: 'Drik' }; }
     return null;
   }
