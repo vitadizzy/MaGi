@@ -468,6 +468,8 @@ const Art = (() => {
       gate_cave: gate(['#4a2a78', '#7147b8', '#c9a0ff']), gate_frost: gate(['#2b93c9', '#6fd0ff', '#eaffff']), gate_forest: gate(['#1d6158', '#45aa6d', '#c9f08f']),
       deer0: deer(0, ['#6b4030', '#a0603f', '#c98a5c', '#f0d2a8'], '#f0d2a8'), deer1: deer(1, ['#6b4030', '#a0603f', '#c98a5c', '#f0d2a8'], '#f0d2a8'), reindeer0: deer(0, ['#7a6f86', '#a3a0b8', '#cfd3e2', '#ffffff'], '#8a6350'), reindeer1: deer(1, ['#7a6f86', '#a3a0b8', '#cfd3e2', '#ffffff'], '#8a6350'),
       bush: bush(['#1d6158', '#2a8566', '#45aa6d', '#86d07a'], 1, '#e8483c'), bushBare: bush(['#1d6158', '#2a8566', '#45aa6d', '#86d07a']), frostbush: bush(['#3d6a80', '#6b9db0', '#bcd6e6', '#f4fbff'], 1, '#7147b8'), frostbushBare: bush(['#3d6a80', '#6b9db0', '#bcd6e6', '#f4fbff']),
+      // Det, man ikke kan se, når man er træt eller fryser: klart i midten, tæt fra 45 pixels og ud.
+      veil: (() => { const c = make(1024, 1024), g = c.getContext('2d'), r = g.createRadialGradient(512, 512, 18, 512, 512, 45); r.addColorStop(0, '#ffffff00'); r.addColorStop(.55, '#ffffff80'); r.addColorStop(1, '#ffffff'); g.fillStyle = r; g.fillRect(0, 0, 1024, 1024); return c; })(),
       chest: chest(), herb: herb(),
       item_herb: fromRows(['....ooo.....', '...owwwo....', '..oowywoo...', '..owwwwwo...', '...oowoo.oo.', '.oo.oGo.oGo.', 'ogGooGooGgo.', '.oggGGGggo..', '..ooogGoo...', '....oGo.....', '....oGo.....', '.....o......'], { o: OUT, w: '#ffffff', y: '#ffd86b', g: '#86d07a', G: '#45aa6d' }),
       item_pelt: fromRows(['.oo......oo.', 'offo....offo', 'offfoooofffo', '.offffffffo.', '..offFfffo..', '..offffFfo..', '..offFfffo..', '.offffffffo.', 'offfoooofffo', 'offo.oFo.ofo', '.oo..oFo..o.', '......o.....'], { o: OUT, f: '#c98a5c', F: '#8a4f3a' }),

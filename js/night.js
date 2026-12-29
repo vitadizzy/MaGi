@@ -248,7 +248,7 @@ class Night {
 
   // Buen sigter selv efter det nærmeste, ellers skyder man ligeud.
   shoot() {
-    const { state, scene } = this, a = this.nearest(170), b = scene.life.nearest(170), far = o => o ? Math.hypot(o.x - state.x, o.y - state.y) : 1e9, f = far(a) < far(b) ? a : b;
+    const { state, scene } = this, sight = Math.min(170, scene.needs.sight), a = this.nearest(sight), b = scene.life.nearest(sight), far = o => o ? Math.hypot(o.x - state.x, o.y - state.y) : 1e9, f = far(a) < far(b) ? a : b;
     let dx = scene.look.x, dy = scene.look.y;
     if (f) { const t = Math.min(.6, far(f) / 270); dx = f.x + (f.k?.meat ? f.vx * t : 0) - state.x; dy = f.y - 5 + (f.k?.meat ? f.vy * t : 0) - (state.y - 8); }
     const m = Math.hypot(dx, dy) || 1;

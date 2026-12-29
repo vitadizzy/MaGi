@@ -415,12 +415,13 @@
         this.walked = moved ? this.walked + dt * 8 : 0;
         if (Math.floor(this.walked / 2) !== was) Sound.play('step');
       } else this.walked = 0;
+      this.needs.veil();
       const step = this.walked ? [1, 0, 2, 0][Math.floor(this.walked) % 4] : 0;
       this.hero.setTexture(this.face + step + (state.cloak ? '_' + state.cloak : '')).setFlipX(this.face === 'side' && this.flip).setPosition(state.x, state.y).setDepth(state.y);
 
       const building = this.builder.on, fresh = c.act && !this.held, t = state.playing && !building ? this.target() : null;
       const can = state.playing && !building && !this.leaving && !this.night.fainting, spot = can ? this.needs.spot(t) : null;
-      const aim = can && state.tool === 'bow' && this.belt.has('bow') && (this.night.nearest(170) || this.life.nearest(170));
+      const aim = can && state.tool === 'bow' && this.belt.has('bow') && (this.night.nearest(Math.min(170, this.needs.sight)) || this.life.nearest(Math.min(170, this.needs.sight)));
       this.needs.hint(spot);
       this.arrow.setVisible(!spot && !aim && this.harvests(t));
       this.held = c.act;

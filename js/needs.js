@@ -9,6 +9,9 @@ const MEALS = {
   blue: { mana: 25, food: 3 }, red: { hp: 25, food: 6 }, berry: { food: 9, water: 5 },
   meat: { food: 12, hp: -6 }, cooked: { food: 45, hp: 5 },
 };
+// Kulde og træthed mærkes gradvist, så snart bjælken er under from. walk: hvor meget langsommere man højst går.
+// Så langt kan man se (pixels i verdenen), når man er frisk, og når man er helt udmattet eller forfrossen.
+const WEAR = { from: 85, walk: { rest: .42, warm: .38 }, far: 620, short: 120 };
 const HOME = { most: 140, heal: 3, hunger: .6 }; // inde i et lukket hus heler man hurtigere og bliver langsommere sulten
 
 // Kulde: hvor meget varme man vinder eller mister pr. sekund. Kappen holder på varmen.
@@ -56,8 +59,23 @@ class Needs {
     this.ui.frost.style.opacity = Math.max(0, Math.min(1, (35 - state.warm) / 35));
   }
 
+  // 0, når man er frisk og varm, og op til 1, når bjælken er tom.
+  worn(k) { return Math.max(0, Math.min(1, (WEAR.from - this.state[k]) / WEAR.from)); }
+  // Hvor langt man kan se. Er man både træt og kold, lægges det sammen.
+  get blur() { return 1 - (1 - this.worn('rest') * .9) * (1 - this.worn('warm') * .9); }
+  get sight() { return WEAR.far + (WEAR.short - WEAR.far) * Math.min(1, this.blur / .9); }
+  // Mørket kommer af træthed, den hvide tåge af kulde.
+  veil() {
+    const { veil, x, y } = this.shade(), k = this.blur, tired = this.worn('rest'), cold = this.worn('warm'), c = cold / (cold + tired || 1);
+    veil.setVisible(k > .01);
+    if (k <= .01) return;
+    const mix = (a, b) => Math.round(a + (b - a) * c);
+    veil.setPosition(x, y).setScale(this.sight / 45).setAlpha(Math.min(.97, k * 2.4)).setTint(mix(10, 176) << 16 | mix(9, 205) << 8 | mix(30, 226));
+  }
+  shade() { this.fog ||= this.scene.add.image(0, 0, 'veil').setDepth(5400); return { veil: this.fog, x: this.state.x, y: this.state.y - 10 }; }
+
   // Hvor meget sult, tørst og træthed sinker en, og hvor godt man heler.
-  get speed() { const s = this.state; return Math.max(.55, (s.food < 20 ? .85 : 1) * (s.water < 20 ? .85 : 1) * (s.rest < 20 ? (s.rest <= 0 ? .65 : .82) : 1) * (s.warm < 20 ? .85 : 1) * (s.ill.cold > 0 || s.ill.wound > 0 ? .92 : 1)); }
+  get speed() { const s = this.state; return Math.max(.4, (s.food < 20 ? .85 : 1) * (s.water < 20 ? .85 : 1) * (1 - this.worn('rest') * WEAR.walk.rest) * (1 - this.worn('warm') * WEAR.walk.warm) * (s.ill.cold > 0 || s.ill.wound > 0 ? .92 : 1)); }
   get heal() { const s = this.state; return s.food < 25 || s.water < 25 || s.warm < 20 || s.ill.wound > 0 || s.ill.belly > 0 ? 0 : (s.ill.cold > 0 ? .5 : 1) * (this.home ? HOME.heal : 1) * (s.food > 70 && s.water > 70 ? 1.5 : 1); }
   get mana() { const r = this.state.rest; return (r <= 0 ? .2 : r < 25 ? .5 : 1) * (this.state.ill.cold > 0 ? .6 : 1); }
 
