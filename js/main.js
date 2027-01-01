@@ -1,13 +1,13 @@
 {
   const $ = id => document.getElementById(id);
-  const ITEMS = { wood: 'Træ', stone: 'Sten', crystal: 'Krystaller', blue: 'Blå svampe', red: 'Røde svampe', berry: 'Bær', meat: 'Råt kød', cooked: 'Stegt kød', herb: 'Urter', pelt: 'Skind' };
-  const PLUCK = g => g === 'shroom' || g === 'berry' || g === 'herb', EDIBLE = Object.keys(MEALS), TAPS = { herb: 'Tag en urt (H)', pelt: 'Sy en kappe (K)' }, EXTRA = ['berry', 'meat', 'cooked', 'herb', 'pelt'], CRAFTED = ['axe', 'sledge', 'bow'];
+  const ITEMS = { wood: 'Træ', stone: 'Sten', crystal: 'Krystaller', blue: 'Blå svampe', red: 'Røde svampe', berry: 'Bær', meat: 'Råt kød', cooked: 'Stegt kød', herb: 'Urter', pelt: 'Skind', edible: 'Spisesvampe', toxic: 'Giftsvampe', fried: 'Stegte svampe', manabrew: 'Manabryg', lifebrew: 'Livsbryg', elixir: 'Eliksir' };
+  const PLUCK = g => g === 'shroom' || g === 'berry' || g === 'herb', EDIBLE = Object.keys(MEALS), TAPS = { herb: 'Tag en urt (H)', pelt: 'Sy en kappe (K)' }, EXTRA = ['berry', 'meat', 'cooked', 'herb', 'pelt', 'edible', 'toxic', 'fried', 'manabrew', 'lifebrew', 'elixir'], CRAFTED = ['axe', 'sledge', 'bow'];
   const SPEED = 88, REACH = 30;
   // Sten og krystaller kommer ikke igen. Et fældet træ bliver først til en spire og er stort igen efter tre døgn.
-  const REGROW = { wood: 1440e3, stone: Infinity, crystal: Infinity, blue: 1200e3, red: 180e3, berry: 420e3, herb: 900e3 }, MAX_LOOSE = 200;
+  const REGROW = { wood: 1440e3, stone: Infinity, crystal: Infinity, blue: 1200e3, red: 180e3, berry: 840e3, herb: 900e3, edible: 1200e3, toxic: 1500e3 }, MAX_LOOSE = 200;
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
   let saved = null;
-  const state = { area: 'forest', areas: {}, x: World.START.x, y: World.START.y, bag: { wood: 0, stone: 0, crystal: 0, blue: 0, red: 0, berry: 0, meat: 0, cooked: 0, herb: 0, pelt: 0 }, mode: null, food: 100, water: 100, warm: 100, rest: 100, ill: {}, age: {}, cloak: 0, known: {}, hp: NIGHT.hp, time: .05, day: 1, mana: RULES.mana, tools: { axe: 0, sledge: 0, bow: 0 }, tool: 'wand', playing: false };
+  const state = { spell: 'wand', area: 'forest', areas: {}, x: World.START.x, y: World.START.y, bag: { wood: 0, stone: 0, crystal: 0, blue: 0, red: 0, berry: 0, meat: 0, cooked: 0, herb: 0, pelt: 0, edible: 0, toxic: 0, fried: 0, manabrew: 0, lifebrew: 0, elixir: 0 }, mode: null, food: 100, water: 100, warm: 100, rest: 100, ill: {}, age: {}, cloak: 0, known: {}, hp: NIGHT.hp, time: .05, day: 1, mana: RULES.mana, tools: { axe: 0, sledge: 0, bow: 0 }, tool: 'wand', playing: false };
   // Hvor stort verdenen vises. Standarden følger skærmen, og spillerens eget valg huskes på enheden.
   const ZOOMS = [1.5, 2, 3, 4], ZKEY = 'magisk-skov-zoom', CELL = 64, BLOCK = 256, TILE = 128;
   let zoom = null; try { zoom = ZOOMS.find(z => z === +localStorage.getItem(ZKEY)) || null; } catch {}
@@ -65,7 +65,7 @@
       this.colony = new Colony(this, state, (...a) => this.builder.say(...a));
       this.needs = new Needs(this, state, (...a) => this.builder.say(...a));
       this.icon = icon; this.items = ITEMS;
-      this.cooked = () => { drawBag('cooked'); Save.touch(); }; this.ended = ended;
+      this.cooked = (k = 'cooked') => { drawBag(k); Save.touch(); }; this.ended = ended;
       this.savedAt = { x: state.x, y: state.y, now: 0 };
       this.restore(saved);
       ready();
@@ -171,7 +171,7 @@
       if (data?.mode === 'hard' && data.hp <= 0) data = null; // man døde på Hård, lige før siden blev lukket
       // Verdener fra før der var et valg fortsætter på Normal. En helt ny verden spørger.
       state.mode = !data || data.mode === null ? null : data.mode === 'hard' ? 'hard' : 'normal';
-      state.news = !data ? 0 : data.food === undefined ? 1 : data.warm === undefined ? 2 : data.stash === undefined ? 3 : data.folk === undefined ? 4 : !data.colony ? 5 : 0;
+      state.news = !data ? 0 : data.food === undefined ? 1 : data.warm === undefined ? 2 : data.stash === undefined ? 3 : data.folk === undefined ? 4 : !data.colony ? 5 : !data.seen ? 6 : 0;
       data = Colony.upgrade(data);
       // Skoven ligger yderst i det gemte, som den altid har gjort. De nye områder ligger under areas.
       state.areas = { ...Object.fromEntries(Object.keys(World.AREAS).map(k => [k, data?.areas?.[k]])), forest: data };
@@ -184,6 +184,7 @@
       state.mana = data && Number.isFinite(data.mana) ? Math.max(0, Math.min(RULES.mana, data.mana)) : RULES.mana;
       for (const k of CRAFTED) state.tools[k] = Math.max(0, Math.min(RULES.life, Math.floor(+data?.tools?.[k] || 0)));
       state.tool = Object.hasOwn(TOOLS, data?.tool ?? '') && this.belt.has(data.tool) ? data.tool : 'wand';
+      state.spell = MAGIC.includes(data?.spell) ? data.spell : MAGIC.includes(state.tool) ? state.tool : 'wand'; this.belt.close();
       this.belt.rearm();
       this.needs.load(data); this.life.load(data); this.folk.load(data);
       this.night.load(data); this.colony.load(data);
@@ -302,11 +303,12 @@
       return t;
     }
 
-    blocked(x, y) {
+    // ghost: må gå gennem mure, så ingen væsner sidder fast.
+    blocked(x, y, ghost) {
       if (x < 22 || y < 40 || x > World.W - 22 || y > World.H - 8) return true;
       if (World.water(x - 4, y - 3) || World.water(x + 4, y - 3) || World.water(x - 4, y + 1) || World.water(x + 4, y + 1)) return true;
       for (const dx of [-4, 4]) for (const dy of [-3, 1]) if (this.builder?.solidAt(x + dx, y + dy)) return true;
-      return this.hits(x, y, t => t.k.hw && !t.gone && Math.abs(t.x - x) < t.k.hw + 4 && Math.abs(t.y - y) < t.k.hh + 2);
+      return this.hits(x, y, t => t.k.hw && !t.gone && !(ghost && t.k.wall) && Math.abs(t.x - x) < t.k.hw + 4 && Math.abs(t.y - y) < t.k.hh + 2);
     }
 
     // Intet vokser op igennem det, man har bygget.
@@ -330,7 +332,8 @@
 
     got(item) {
       Sound.play('pick');
-      if ((item === 'blue' || item === 'red') && !state.bag.blue && !state.bag.red) this.builder.say('Tryk på svampen i tasken for at spise den. Blå giver mana, røde giver liv', 6000);
+      const fungus = { blue: 'En blå svamp! Kog den til manabryg ved et bål. Rå er den giftig', red: 'En rød svamp. Tre af dem kan koges til livsbryg ved et bål. Rå er de giftige', edible: 'En spisesvamp! Steg to af dem ved et bål. Rå er de giftige', toxic: 'En giftsvamp! To af dem kan brygges til eliksir med en urt. Den giver 30 liv' }[item];
+      if (fungus && !state.told?.[item]) { state.told = { ...state.told, [item]: 1 }; this.builder.say(fungus, 6000); }
       if (item === 'berry' && !state.told?.berry) { state.told = { ...state.told, berry: 1 }; this.builder.say('Tryk på bærrene i tasken, eller tryk F, for at spise', 5000); }
       if (item === 'meat' && !state.told?.meat) { state.told = { ...state.told, meat: 1 }; this.builder.say('Steg kødet ved et bål. Bål finder du under Byg', 5000); }
       if (item === 'herb' && !state.told?.herb) { state.told = { ...state.told, herb: 1 }; this.builder.say('En urt! Er du syg, så tryk på den i tasken', 5000); }
@@ -349,13 +352,14 @@
 
     // Ét slag, ét pluk eller én besværgelse på det, man står ved.
     work(t, now, fresh) {
+      this.belt.close();
       const tool = state.tool, foe = this.night.nearest(TOOLS[tool].spell ? 110 : 30);
       if (TOOLS[tool].spell && !this.harvests(t)) {
         if (!fresh) return;
         this.nextSwing = now + TOOLS[tool].pause;
         const why = this.belt.short(tool);
         if (why) { Sound.play('no'); return this.builder.say(why, 2500); }
-        if (this.night.cast(tool)) this.belt.pay(tool);
+        if (this.night.cast(tool)) { this.belt.pay(tool); this.wave(); }
         return;
       }
       if (foe && TOOLS[tool].hurt && this.belt.has(tool)) {
@@ -377,7 +381,7 @@
       if (k === 'wand') {
         if (!fresh) return; // hold ikke nede: hver besværgelse er et valg
         this.nextSwing = now + TOOLS.wand.pause;
-        this.belt.pay('wand'); this.belt.rearm(); this.belt.draw();
+        this.belt.pay('wand');
         this.swing('wand', t, () => this.cast(t));
         return;
       }
@@ -385,6 +389,12 @@
       this.swing(k, t, () => { if (t.gone) return; this.hit(t); this.belt.wear(k); });
     }
 
+    // Tryllestaven løftes, når man kaster en besværgelse.
+    wave() {
+      const side = this.look.x < 0 ? -1 : 1; this.tweens.killTweensOf(this.wand);
+      this.wand.setTexture('wand').setFlipX(false).setPosition(state.x + side * 7, state.y - 5).setDepth(state.y + 1).setAngle(side * -25).setVisible(true);
+      this.tweens.add({ targets: this.wand, angle: side * 60, duration: 260, ease: 'Quad.out', onComplete: () => this.wand.setVisible(false) });
+    }
     swing(k, t, done) {
       const side = Math.sign(t.x - state.x) || 1;
       this.wand.setTexture(k).setFlipX(k === 'axe' && side > 0).setPosition(state.x + side * 7, state.y - 5).setDepth(state.y + 1).setAngle(side * -50).setVisible(true);
@@ -536,7 +546,7 @@
     state.playing = true;
     Sound.start();
     $('intro').hidden = true; $('hud').hidden = false; $('build').hidden = false; $('zoom').hidden = false; $('tools').hidden = false;
-    if (state.news) { scene().builder.say(state.news === 1 ? 'Nyt: Nu bliver du sulten, tørstig og træt, og du kan fryse. Hold øje med de nye bjælker' : state.news === 2 ? 'Nyt: Nu kan du fryse og blive syg. Bjælken med flammen er din varme' : state.news === 3 ? 'Nyt: Væsnerne er blevet meget stærkere, og de har hver deres vaner. Pas på din mad, når goblinger er tæt på' : state.news === 4 ? 'Nyt: Lejrene er ikke altid dine fjender mere. Gå hen til en, der ikke er vred, og tryk for at tale' : 'Nyt: Mennesker er flyttet ind i Hjemskoven, og de er dine venner. Goblinger, orker og trolde bor nu i Vildskoven bag porten mod øst', 11000); state.news = 0; }
+    if (state.news) { scene().builder.say(state.news === 1 ? 'Nyt: Nu bliver du sulten, tørstig og træt, og du kan fryse. Hold øje med de nye bjælker' : state.news === 2 ? 'Nyt: Nu kan du fryse og blive syg. Bjælken med flammen er din varme' : state.news === 3 ? 'Nyt: Væsnerne er blevet meget stærkere, og de har hver deres vaner. Pas på din mad, når goblinger er tæt på' : state.news === 4 ? 'Nyt: Lejrene er ikke altid dine fjender mere. Gå hen til en, der ikke er vred, og tryk for at tale' : state.news === 6 ? 'Nyt: Vælg besværgelser på tryllestaven. Alle svampe er giftige, når de er rå, så tilbered dem ved et bål. Landsbyer kan få mure og tårne' : 'Nyt: Mennesker er flyttet ind i Hjemskoven, og de er dine venner. Goblinger, orker og trolde bor nu i Vildskoven bag porten mod øst', 11000); state.news = 0; }
     else if (!state.tools.axe && !state.tools.sledge) scene().builder.say('Smadr et træ og en sten med magi, og lav så en økse', 7000);
     if (matchMedia('(pointer:coarse)').matches) Controls.showTouch();
     document.activeElement?.blur();
@@ -548,8 +558,8 @@
   let phaser; // ikke window.game: det navn peger på <div id="game">, indtil spillet er startet
   const scene = () => phaser?.scene.scenes[0];
   const read = () => ({
-    x: Math.round(state.x), y: Math.round(state.y), bag: { ...state.bag }, mana: Math.floor(state.mana), tools: { ...state.tools }, tool: state.tool, known: { ...state.known }, ...scene().night.save(),
-    mode: state.mode, ...scene().needs.save(), ...scene().life.save(), ...scene().folk.save(), ...scene().colony.save(), ...areas(),
+    x: Math.round(state.x), y: Math.round(state.y), bag: { ...state.bag }, mana: Math.floor(state.mana), tools: { ...state.tools }, tool: state.tool, spell: state.spell, known: { ...state.known }, ...scene().night.save(),
+    seen: 6, mode: state.mode, ...scene().needs.save(), ...scene().life.save(), ...scene().folk.save(), ...scene().colony.save(), ...areas(),
   });
   const areas = () => {
     const all = { ...state.areas, [state.area]: scene().pack() }, tidy = a => ({ chests: a?.chests || {}, built: a?.built || {}, loose: a?.loose || [], gone: a?.gone || [], ...(a?.mined && { mined: a.mined }) });
@@ -563,11 +573,11 @@
     new ResizeObserver(() => { const b = $('needs').getBoundingClientRect().bottom; if (b) document.documentElement.style.setProperty('--hud', Math.round(b) + 'px'); }).observe($('hud').firstElementChild);
     $('bag').innerHTML = Object.keys(ITEMS).map(k => {
       const inside = `<img alt="" src="${icon('item_' + k)}"><span></span>`;
-      return `<li data-k="${k}">${EDIBLE.includes(k) ? `<button title="Spis (${{ blue: 'Q', red: 'R' }[k] || 'F'})">${inside}</button>` : TAPS[k] ? `<button title="${TAPS[k]}">${inside}</button>` : inside}</li>`;
+      return `<li data-k="${k}">${EDIBLE.includes(k) ? `<button title="Spis (${{ manabrew: 'Q', lifebrew: 'R', elixir: 'G' }[k] || 'F'})">${inside}</button>` : TAPS[k] ? `<button title="${TAPS[k]}">${inside}</button>` : inside}</li>`;
     }).join('');
     for (const k of EDIBLE) { const b = $('bag').querySelector(`[data-k=${k}] button`); b.onclick = () => { scene().needs.eat(k); b.blur(); }; }
     for (const [k, f] of [['herb', 'cure'], ['pelt', 'sew']]) { const b = $('bag').querySelector(`[data-k=${k}] button`); b.onclick = () => { scene().needs[f](); b.blur(); }; }
-    addEventListener('keydown', e => { if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && scene()?.needs && state.playing) { if (e.code === 'KeyQ') scene().needs.eat('blue'); if (e.code === 'KeyR') scene().needs.eat('red'); if (e.code === 'KeyF') scene().needs.meal(); if (e.code === 'KeyH') scene().needs.cure(); if (e.code === 'KeyK') scene().needs.sew(); } });
+    addEventListener('keydown', e => { if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && scene()?.needs && state.playing) { if (e.code === 'KeyQ') scene().needs.eat('manabrew'); if (e.code === 'KeyR') scene().needs.eat('lifebrew'); if (e.code === 'KeyG') scene().needs.eat('elixir'); if (e.code === 'KeyF') scene().needs.meal(); if (e.code === 'KeyH') scene().needs.cure(); if (e.code === 'KeyK') scene().needs.sew(); } });
     const speaker = () => { $('sound').innerHTML = `<img alt="" src="${icon(Sound.on ? 'soundOn' : 'soundOff')}"><span>${Sound.on ? 'Slå al lyd fra' : 'Slå lyden til'}</span>`;
       $('music').innerHTML = `<img alt="" src="${icon(Sound.on && Sound.tunes ? 'musicOn' : 'musicOff')}"><span>${Sound.tunes ? 'Slå musikken fra' : 'Slå musikken til'}</span>`; $('music').disabled = !Sound.on; };
     speaker();
@@ -594,7 +604,7 @@
       if (open) $('resume').focus(); else document.activeElement?.blur();
     };
     $('menu').onclick = () => menu(true); $('resume').onclick = () => menu(false);
-    addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat && !scene()?.builder?.on) menu($('pause').hidden); });
+    addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat && !$('spells').hidden && state.playing) return scene().belt.close(); if (e.code === 'Escape' && !e.repeat && !scene()?.builder?.on) menu($('pause').hidden); });
     $('again').onclick = () => {
       $('suresay').textContent = `Din verden på denne enhed (dag ${state.day}) bliver slettet med alt, du har bygget og samlet. Den kan ikke hentes igen.`;
       $('pmain').hidden = true; $('psure').hidden = false; $('sureno').focus();
@@ -609,7 +619,8 @@
     $('clock').innerHTML = `<img alt="Dag" src="${icon('sun')}"><img alt="Nat" src="${icon('moon')}" hidden><span></span>`;
     $('act').innerHTML = `<img alt="" src="${icon('wand')}" style="object-fit:contain">`;
     $('build').innerHTML = `<img alt="" src="${icon('house')}"><span>Byg</span>`;
-    $('tools').innerHTML = Object.keys(TOOLS).map((k, i) => `<button data-k="${k}" title="${TOOLS[k].name} (${i + 1})"><img alt="" src="${icon(k)}"><small></small></button>`).join('');
+    $('tools').innerHTML = BELT.map((k, i) => `<button data-k="${k}" title="${k === 'wand' ? 'Tryllestav' : TOOLS[k].name} (${i + 1})"><img alt="" src="${icon(k)}"><small></small>${k === 'wand' ? `<img class="badge" alt="" src="${icon('fire')}" hidden>` : ''}</button>`).join('');
+    $('spells').innerHTML = MAGIC.map((k, i) => `<button data-k="${k}" title="${TOOLS[k].name} (${i + 1})"><img alt="" src="${icon(k === 'wand' ? 'smash' : k)}"><span><b>${TOOLS[k].name}</b><em>${TOOLS[k].text}</em></span><small></small></button>`).join('');
     const small = k => PIECES[k]?.joins ? k + '0' : k;
     $('pieces').innerHTML = [...Object.keys(PIECES), 'remove'].map((k, i) => `<button data-k="${k}" title="${PIECES[k]?.name || 'Fjern'} (${i > 9 ? 'X' : (i + 1) % 10})" aria-label="${PIECES[k]?.name || 'Fjern'}"><img alt="" src="${icon(small(k))}"></button>`).join('');
     $('start').onclick = play;

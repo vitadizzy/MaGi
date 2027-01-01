@@ -1,14 +1,21 @@
 // Sult, tørst, træthed, kulde og sygdom, og det man gør ved dem: spise, drikke, stege, sove og bruge urter. Alle satser er pr. sekund, og et døgn er 480 sekunder.
 const NEEDS = {
-  food: { name: 'mad', rate: .08, empty: .22, low: ['Du er sulten. Find bær, eller gå på jagt', 'Du sulter og mister liv'] },
+  food: { name: 'mad', rate: .09, empty: .22, low: ['Du er sulten. Find bær, eller gå på jagt', 'Du sulter og mister liv'] },
   water: { name: 'vand', rate: .13, empty: .35, low: ['Du er tørstig. Gå hen til en sø og drik', 'Du er ved at tørste ihjel'] },
   warm: { name: 'varme', rate: 0, empty: .3, low: ['Du fryser. Find et bål eller et hus', 'Du er ved at fryse ihjel'] },
   rest: { name: 'hvile', rate: .125, empty: 0, low: ['Du er træt. Byg en seng, og sov', 'Du er udmattet og kan næsten ikke gå'] },
 };
+// raw: rå svampe er giftige, og man bliver altid syg af dem.
 const MEALS = {
-  blue: { mana: 25, food: 3 }, red: { hp: 25, food: 6 }, berry: { food: 9, water: 5 },
-  meat: { food: 12, hp: -6 }, cooked: { food: 45, hp: 5 },
+  blue: { hp: -12, raw: true }, red: { hp: -12, raw: true }, edible: { hp: -8, food: 4, raw: true }, toxic: { hp: -45, raw: true }, berry: { food: 6, water: 4 },
+  meat: { food: 8, hp: -8 }, cooked: { food: 34, hp: 4 }, fried: { food: 20, hp: 3 }, manabrew: { mana: 45, water: 8 }, lifebrew: { hp: 12, water: 8 }, elixir: { hp: 30, water: 8 },
 };
+// Det, man kan lave ved et bål. Det gælder alle bål, også dem i lejrene.
+const RECIPES = [
+  { get: 'cooked', use: { meat: 1 }, text: 'Mætter godt' }, { get: 'fried', use: { edible: 2 }, text: 'Mætter' },
+  { get: 'manabrew', use: { blue: 1 }, text: 'Giver mana' }, { get: 'lifebrew', use: { red: 3 }, text: 'Giver lidt liv' },
+  { get: 'elixir', use: { toxic: 2, herb: 1 }, text: 'Giver 30 liv' },
+];
 // Kulde og træthed mærkes gradvist, så snart bjælken er under from. walk: hvor meget langsommere man højst går.
 // Så langt kan man se (pixels i verdenen), når man er frisk, og når man er helt udmattet eller forfrossen.
 const WEAR = { from: 85, walk: { rest: .42, warm: .38 }, far: 620, short: 120 };
@@ -24,15 +31,17 @@ const ILLS = {
   cold: { name: 'Forkølet', time: 480, got: 'Du er blevet forkølet. Hold dig varm, og hvil dig. En urt hjælper', done: 'Du er ikke forkølet mere' },
 };
 // Så mange døgn holder maden sig frisk i tasken. I en kiste går det fire gange så langsomt.
-const FRESH = { berry: 2, meat: 1, cooked: 3 }, ROTTEN = 1.6, COOL = .25;
+const FRESH = { berry: 2, meat: 1, cooked: 3, edible: 2, fried: 3 }, ROTTEN = 1.6, COOL = .25;
 
 class Needs {
   constructor(scene, state, say) {
     Object.assign(this, { scene, state, say, home: false, next: 0, told: {} });
     const $ = id => document.getElementById(id);
-    this.ui = { row: $('needs'), hint: $('hint'), home: $('home'), ills: $('ills'), frost: $('frost'), chest: $('chest') };
+    this.ui = { row: $('needs'), hint: $('hint'), home: $('home'), ills: $('ills'), frost: $('frost'), chest: $('chest'), cook: $('cook') };
     for (const b of this.ui.ills.children) b.onclick = () => { b.blur(); if (this.state.playing) this.say(`${ILLS[b.dataset.k].name}: ${b.dataset.k === 'cold' ? 'du bliver hurtigt træt. Hold dig varm' : b.dataset.k === 'belly' ? 'du bliver hurtigt sulten og tørstig' : 'du heler ikke'}. ${this.state.bag.herb ? 'Tryk på urten i tasken' : 'Find en urt med hvide blomster'}`, 4500); };
     this.chestUi();
+    const { cook } = this.ui; cook.querySelector('#cookbye').onclick = () => this.stopCook(); cook.onclick = e => { if (e.target === cook) this.stopCook(); };
+    addEventListener('keydown', e => { if (!cook.hidden && !e.repeat && (e.code === 'Escape' || e.code === 'KeyE')) this.stopCook(); });
   }
   load(data) {
     for (const k of Object.keys(NEEDS)) { const v = data?.[k]; this.state[k] = Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 100; }
@@ -40,6 +49,7 @@ class Needs {
     this.state.ill = Object.fromEntries(Object.keys(ILLS).map(k => [k, Math.min(ILLS[k].time, pos(data?.ill?.[k]))]));
     this.state.age = Object.fromEntries(Object.keys(FRESH).map(k => [k, pos(data?.age?.[k])]));
     this.state.cloak = [1, 2].includes(data?.cloak) ? data.cloak : 0;
+    this.ui.cook.hidden = true; this.sure = null;
     this.chilled = 0; this.fire = false; this.shut();
     this.told = {}; this.home = false; this.next = 0; this.shown = ''; this.draw();
   }
@@ -153,10 +163,10 @@ class Needs {
       if (!has[k]) { age[k] = 0; continue; }
       const was = age[k] || 0; age[k] = was + days / FRESH[k] * (box ? COOL : 1);
       if (was < 1 && age[k] >= 1) turned = true;
-      if (age[k] >= ROTTEN) { has[k] = 0; age[k] = 0; gone.push({ berry: 'bær', meat: 'rå kød', cooked: 'stegte kød' }[k]); }
+      if (age[k] >= ROTTEN) { has[k] = 0; age[k] = 0; gone.push({ berry: 'bær', meat: 'rå kød', cooked: 'stegte kød', edible: 'spisesvampe', fried: 'stegte svampe' }[k]); }
     }
     if (box) return;
-    if (gone.length) this.say(`Dine ${gone.join(' og ')} er rådnet, og du smed det væk`.replace('Dine rå', 'Dit rå').replace('Dine stegte', 'Dit stegte'), 5000);
+    if (gone.length) this.say(`Dine ${gone.join(' og ')} er rådnet, og du smed det væk`.replace('Dine rå', 'Dit rå').replace('Dine stegte kød', 'Dit stegte kød'), 5000);
     else if (turned) this.say('Noget af din mad er ved at blive dårlig. I en kiste holder den længere', 5000);
     if (gone.length || turned) this.scene.belt.changed();
   }
@@ -222,24 +232,28 @@ class Needs {
   eat(k) {
     const { state, scene } = this, m = MEALS[k];
     if (!state.playing || scene.night.fainting || scene.leaving) return;
-    const none = { blue: 'Du har ingen blå svampe. De giver mana', red: 'Du har ingen røde svampe. De giver liv', berry: 'Du har ingen bær', meat: 'Du har intet kød', cooked: 'Du har intet stegt kød' };
+    const none = { manabrew: 'Du har ingen manabryg. Kog den af en blå svamp ved et bål', lifebrew: 'Du har ingen livsbryg. Kog den af tre røde svampe ved et bål', elixir: 'Du har ingen eliksir. Bryg den af to giftsvampe og en urt ved et bål', fried: 'Du har ingen stegte svampe', berry: 'Du har ingen bær', meat: 'Du har intet kød', cooked: 'Du har intet stegt kød' };
     if (!state.bag[k]) return this.say(none[k]);
-    if (k === 'blue' && state.mana > RULES.mana - 1) return this.say('Din mana er fuld');
-    if (k === 'red' && state.hp > NIGHT.hp - 1 && state.food > 90) return this.say('Du har fuldt liv');
-    if (k !== 'blue' && k !== 'red' && state.food > 96) return this.say('Du er mæt');
-    if (m.hp < 0 && state.hp <= 15) return this.say('Du er for svag til at spise råt kød. Steg det ved et bål');
+    if (k === 'manabrew' && state.mana > RULES.mana - 1) return this.say('Din mana er fuld');
+    if ((k === 'lifebrew' || k === 'elixir') && state.hp > NIGHT.hp - 1) return this.say('Du har fuldt liv');
+    if (m.food && !m.raw && state.food > 96) return this.say('Du er mæt');
+    // Et tryk ved et uheld skal ikke gøre en syg, så man skal trykke to gange.
+    if (m.raw && !(this.sure?.k === k && performance.now() - this.sure.at < 5000)) { this.sure = { k, at: performance.now() }; Sound.play('no'); return this.say(k === 'toxic' ? 'Giftsvampen er livsfarlig. Brug den til eliksir ved et bål. Tryk igen for at spise den alligevel' : 'Rå svampe er giftige. Tilbered den ved et bål. Tryk igen for at spise den alligevel', 5000); }
+    this.sure = null;
+    if (k === 'meat' && state.hp <= 15) return this.say('Du er for svag til at spise råt kød. Steg det ved et bål');
     const bad = this.stale(k);
     state.bag[k]--; Sound.play('eat');
-    state.mana = Math.min(RULES.mana, state.mana + (m.mana || 0)); state.hp = Math.min(NIGHT.hp, state.hp + (m.hp || 0));
+    state.mana = Math.min(RULES.mana, state.mana + (m.mana || 0)); state.hp = Math.max(0, Math.min(NIGHT.hp, state.hp + (m.hp || 0)));
     state.food = Math.min(100, state.food + (m.food || 0)); state.water = Math.min(100, state.water + (m.water || 0));
     if (k === 'meat') this.say('Råt kød er ikke sundt. Steg det ved et bål', 3500);
-    if (Math.random() < (bad ? .8 : k === 'meat' ? .5 : 0)) this.fall('belly');
-    scene.sparks[k === 'blue' ? 'bitCrystal' : 'bitLeaf'].explode(10, state.x, state.y - 14);
+    if (m.raw || Math.random() < (bad ? .8 : k === 'meat' ? .5 : 0)) this.fall('belly');
+    scene.sparks[k === 'manabrew' || k === 'elixir' ? 'bitCrystal' : 'bitLeaf'].explode(10, state.x, state.y - 14);
     this.draw(); scene.night.draw(); scene.belt.changed();
+    if (state.hp <= 0) scene.night.faint('en giftig svamp');
   }
   // Tasten F: spis det bedste, man har.
   meal() {
-    const { bag, food } = this.state, k = food > 60 && bag.berry ? 'berry' : bag.cooked ? 'cooked' : bag.berry ? 'berry' : bag.meat ? 'meat' : 'cooked';
+    const { bag, food } = this.state, k = food > 60 && bag.berry ? 'berry' : bag.fried && (food > 75 || !bag.cooked) ? 'fried' : bag.cooked ? 'cooked' : bag.berry ? 'berry' : bag.meat ? 'meat' : 'cooked';
     this.eat(k);
   }
 
@@ -250,11 +264,12 @@ class Needs {
     if (night.foes.some(f => f.hunts && !f.asleep && Math.hypot(f.x - state.x, f.y - state.y) < 110)) return null;
     const sneak = !!night.nearest(110);
     let best = null, d = 30;
-    if (state.bag.meat) for (const o of scene.flicker) { const m = Math.hypot(o.x - state.x, o.y - state.y); if (m < d) { d = m; best = { do: 'cook', x: o.x, y: o.y - 20, text: 'Steg kød' }; } }
+    const shrooms = ['edible', 'blue', 'red', 'toxic'].some(k => state.bag[k] > 0), fires = state.bag.meat > 0 || shrooms, cook = shrooms ? { do: 'kitchen', text: 'Lav mad' } : { do: 'cook', text: 'Steg kød' };
+    if (fires) for (const o of scene.flicker) { const m = Math.hypot(o.x - state.x, o.y - state.y); if (m < d) { d = m; best = { ...cook, x: o.x, y: o.y - 20 }; } }
     for (const b of scene.builder.top.values()) {
       if (!(sneak ? ['hearth'] : ['hearth', 'bed', 'chest']).includes(b.k)) continue;
       const x = b.tx * T + 8, y = b.ty * T + 10, m = Math.hypot(x - state.x, y - state.y);
-      if (m < d && (b.k !== 'hearth' || state.bag.meat)) { d = m; best = { b, x, ...{ bed: { do: 'sleep', y: y - 24, text: 'Sov' }, hearth: { do: 'cook', y: y - 18, text: 'Steg kød' }, chest: { do: 'open', y: y - 12, text: 'Åbn kiste' } }[b.k] }; }
+      if (m < d && (b.k !== 'hearth' || fires)) { d = m; best = { b, x, ...{ bed: { do: 'sleep', y: y - 24, text: 'Sov' }, hearth: { ...cook, y: y - 18 }, chest: { do: 'open', y: y - 12, text: 'Åbn kiste' } }[b.k] }; }
     }
     const talk = scene.folk.close();
     if (talk) { const m = Math.hypot(talk.x - state.x, talk.y - state.y); if (!best || m < d) { d = m; best = { do: 'talk', f: talk, x: talk.x, y: talk.y - (talk.tall || 16) - 8, text: 'Tal' }; } }
@@ -277,12 +292,32 @@ class Needs {
     scene.turn(s.x - state.x, s.y + 12 - state.y);
     if (s.do === 'drink') { state.water = Math.min(100, state.water + 20); Sound.play('drink'); scene.sparks.bitCrystal.explode(6, s.x, s.y + 6); this.draw(); Save.touch(); return 550; }
     if (s.do === 'talk') { if (fresh) scene.folk.open(s.f); return 400; }
+    if (s.do === 'kitchen') { if (fresh) this.kitchen(s); return 400; }
     if (s.do === 'open') { if (fresh) this.open(s.b); return 400; }
     if (s.do === 'cook') { this.mix(state.bag, state.age, 'cooked', 1, this.stale('meat') ? .8 : 0); state.bag.meat--; state.bag.cooked++; Sound.play('sizzle'); scene.sparks.bitFire.explode(8, s.x, s.y + 8); scene.cooked(); return 900; }
     if (fresh) this.sleep();
     return 900;
   }
   // host: navnet på de venner, man sover hos.
+  // Køkkenet ved bålet: hvert tryk laver én ting.
+  kitchen(s) { this.state.playing = false; this.ui.cook.hidden = false; this.pot = s; Sound.play('place'); this.drawCook(); this.ui.cook.querySelector('#cookbye').focus(); }
+  stopCook() { if (this.ui.cook.hidden) return; this.ui.cook.hidden = true; this.state.playing = true; document.activeElement?.blur(); this.scene.belt.changed(); }
+  drawCook() {
+    const { scene, state } = this, { items } = scene, pic = (k, n) => { const s = document.createElement('span'), i = new Image(); i.src = scene.icon('item_' + k); i.alt = items[k]; s.append(...(n ? [`${state.bag[k]}/${n}`] : []), i); return s; };
+    this.ui.cook.querySelector('#recipes').replaceChildren(...RECIPES.map(r => {
+      const b = document.createElement('button'), top = document.createElement('span'), what = document.createElement('small'); top.className = 'deal';
+      const name = document.createElement('b'); name.textContent = items[r.get]; top.append(pic(r.get), name, ...Object.entries(r.use).map(([k, n]) => pic(k, n)));
+      what.textContent = `${r.text}${state.bag[r.get] ? `. Du har ${state.bag[r.get]}` : ''}`; b.append(top, what);
+      b.disabled = Object.entries(r.use).some(([k, n]) => state.bag[k] < n); b.dataset.k = r.get;
+      b.setAttribute('aria-label', `Lav ${items[r.get].toLowerCase()} af ${Object.entries(r.use).map(([k, n]) => `${n} ${items[k].toLowerCase()}`).join(' og ')}`);
+      b.onclick = () => {
+        const old = Object.keys(r.use).some(k => this.stale(k)) ? .8 : 0;
+        this.mix(state.bag, state.age, r.get, 1, old); for (const [k, n] of Object.entries(r.use)) state.bag[k] -= n; state.bag[r.get]++;
+        Sound.play('sizzle'); scene.sparks.bitFire.explode(8, this.pot.x, this.pot.y + 8); scene.cooked(r.get); this.drawCook(); (this.ui.cook.querySelector(`[data-k=${r.get}]:enabled`) || this.ui.cook.querySelector('#cookbye')).focus();
+      };
+      return b;
+    }));
+  }
   sleep(host = '') {
     const { state, scene } = this, night = scene.night, late = state.time >= .55;
     if (night.nearest(220)) return this.say('Du kan ikke sove med fjender så tæt på');

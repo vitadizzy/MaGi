@@ -115,7 +115,7 @@ class Night {
     if (x < 24 || y < 44 || x > World.W - 24 || y > World.H - 10) return true;
     const b = this.scene.builder;
     for (const dx of [-5, 5]) for (const dy of [-4, 1]) { const w = b.top.get(Math.floor((x + dx) / T) + ',' + Math.floor((y + dy) / T)); if (w && (PIECES[w.k].solid || w.k === 'door')) return true; }
-    if (!f.flies && this.scene.blocked(x, y)) return true;
+    if (!f.flies && this.scene.blocked(x, y, f.ghost > 0)) return true;
     if (f.flies && World.here.rooms && World.shore(x, y) < 0 && !World.wet(x, y)) return true;
     const l = !f.siege && this.lit(x, y);
     return !!l && Math.hypot(l.tx * T + 8 - x, l.ty * T + 12 - y) <= Math.hypot(l.tx * T + 8 - f.x, l.ty * T + 12 - f.y);
@@ -466,6 +466,7 @@ class Night {
         a = f.go ?? 0; v *= f.go === undefined ? 0 : f.eager > 0 ? 1 : .4; f.eager = Math.max(0, (f.eager || 0) - dt);
       }
       if (f.kind === 'slime') v *= hop < .5 ? 1.5 : 0;
+      if (v) a = scene.colony.route(f, a, dt);
       if (f.cool > 0 || (hunts && m < 7)) v = 0;
       if (f.aside > 0) { f.aside -= dt; a += f.side; }
       const lamp = !f.siege && this.lit(f.x, f.y);
@@ -492,13 +493,14 @@ class Night {
       if (f.seen > 0 && !f.asleep) g.fillStyle(0x0c211f).fillRect(x - 2, top - 13, 4, 11).fillStyle(0xffd86b).fillRect(x - 1, top - 12, 2, 5).fillRect(x - 1, top - 5, 2, 2);
       if (m < (this.bubble > 0 ? 20 : 11) + (f.reach || 0) / 2 && f.cool <= 0 && f.img.alpha > .8 && !f.flee && !(f.full > 0 && f.angry <= 0) && !f.rival) { this.hurt(f); if (this.fainting) return; }
     }
+    scene.colony.guard(dt);
     this.rocks = this.rocks.filter(r => {
       r.left -= dt; r.x += r.vx * dt; r.y += r.vy * dt;
-      r.img.setPosition(r.x, r.y - 8 - Math.sin(Math.max(0, r.left / r.all) * Math.PI) * 14).setAngle(r.left * 500).setDepth(r.y + 4);
+      r.img.setPosition(r.x, r.y - 8 - Math.sin(Math.max(0, r.left / r.all) * Math.PI) * 14).setDepth(r.y + 4); if (!r.arrow) r.img.setAngle(r.left * 500);
       const hit = Math.hypot(r.x - state.x, r.y - state.y) < 10;
-      if (hit) this.hurt({ x: r.x - r.vx, y: r.y - r.vy, hurt: WILDS.rock.hurt, wait: 0, k: {} });
-      if (!hit && r.left > 0 && !scene.builder.solidAt(r.x, r.y) && !scene.hits(r.x, r.y, t => t.k.hw && !t.gone && Math.abs(t.x - r.x) < t.k.hw && Math.abs(t.y - r.y) < 5)) return true;
-      scene.sparks.bitStone.explode(8, r.x, r.y - 4); Sound.play('place'); r.img.destroy();
+      if (hit) this.hurt({ x: r.x - r.vx, y: r.y - r.vy, hurt: r.hurt || WILDS.rock.hurt, wait: 0, k: {} });
+      if (!hit && r.left > 0 && !scene.builder.solidAt(r.x, r.y) && !scene.hits(r.x, r.y, t => t.k.hw && !t.gone && !(r.arrow && t.k.wall) && Math.abs(t.x - r.x) < t.k.hw && Math.abs(t.y - r.y) < 5)) return true;
+      scene.sparks[r.arrow ? 'bitWood' : 'bitStone'].explode(r.arrow ? 3 : 8, r.x, r.y - 4); if (!r.arrow) Sound.play('place'); r.img.destroy();
       return false;
     });
     if (this.fainting) return;

@@ -225,8 +225,13 @@ const Art = (() => {
     rows.forEach((row, y) => [...row].forEach((k, x) => { if (pal[k]) { g.fillStyle = pal[k]; g.fillRect(x, y, 1, 1); } }));
     return c;
   };
+  const FRIED = ['............', '............', '...oo..oo...', '..oppoopro..', '.oprrloprro.', '.orllrorllo.', 'okkkkkkkkkko', 'oKkkkkkkkkko', '.oKKkkkkkoww', '..oKKKKKo.ow', '...ooooo....', '............'];
+  const flask = (a, b) => fromRows(['....oooo....', '....owwo....', '.....oo.....', '....ogGo....', '....ogGo....', '...oglGGo...', '..oglbaaGo..', '.ogbbaaaaGo.', '.oglaaaabGo.', '.ogaaaaaaGo.', '..ogaaaaGo..', '...oooooo...'], { o: OUT, w: '#c98a5c', g: '#e8f4f8', G: '#9fb8c8', l: '#ffffff', a, b });
   const CAP = ['............', '...oooooo...', '..oprrrrro..', '.opwwrrwwro.', '.orwwrrwwRo.', 'orrrrwwrrRRo', 'orrrrwwrRRRo', '.oooooooooo.', '....ollso...', '....ollso...', '....ollso...', '.....ooo....'];
   const icons = {
+    item_edible: fromRows(CAP, { o: OUT, p: '#dba56c', r: '#b97c48', R: '#8a5a34', w: '#e8c08c', l: '#f6ecd9', s: '#c9b6a4' }), item_toxic: fromRows(CAP, { o: OUT, p: '#a98ad8', r: '#7d4fb0', R: '#4d2a7a', w: '#c9f04f', l: '#e4e8d0', s: '#a9b894' }),
+    item_fried: fromRows(FRIED, { o: OUT, p: '#dba56c', r: '#a8683a', l: '#f6ecd9', k: '#57496c', K: '#857aa0', w: '#a0603f' }),
+    item_manabrew: flask('#48b8f0', '#b8f0ff'), item_lifebrew: flask('#e8483c', '#ffb0a0'), item_elixir: flask('#9be03c', '#eaffa0'),
     item_blue: fromRows(CAP, { o: OUT, p: '#a8f4f4', r: '#2fa5cf', R: '#1f6fa8', w: '#eaffff', l: '#f6ecd9', s: '#c9b6c4' }),
     item_red: fromRows(CAP, { o: OUT, p: '#ff9a86', r: '#dc5a6c', R: '#a33a5e', w: '#fff3d8', l: '#f6ecd9', s: '#c9b6c4' }),
     item_wood: fromRows(['............', '.......ooo..', '.....oolllo.', '...oollbbblo', '.oollbbbbdo.', 'oeelbbbddo..', 'eEEebbddo...', 'eEEebdoo....', 'oeeodo......', '.oooo.......', '............', '............'],
@@ -394,6 +399,34 @@ const Art = (() => {
   };
   const HUM = { o: OUT, r: '#8a4f3a', R: '#6b3a30', s: '#ffd9b8', p: '#ff9d9d', t: '#4f8fd0', T: '#33659c', b: '#6b4030', y: '#ffd86b', a: '#f3ead9' };
   const humanRows = legs => ['.....oooooo.....', '....orrrrrRo....', '...orrrrrrrRo...', '...orssssssRo...', '...ossossoso....', '...ossossoso....', '...opsssspso....', '....osssso......', '...otttttTo.....', '..ottaatttTo....', '..otoaatToTo....', '..osoaattoso....', '...ooyyyyoo.....', '...ottttTTo.....', ...legs];
+  // Murene om en landsby: spidse stammer hos goblinger og orker, sten hos mennesker og trolde.
+  const palisade = () => {
+    const c = make(26, 34), g = c.getContext('2d'), px = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    shadow(g, 13, 30, 12, 3);
+    for (const [x, y] of [[0, 3], [6, 1], [12, 4], [18, 2]]) { px(OUT, x + 3, y, 2, 1); px(OUT, x + 2, y + 1, 4, 1); px(OUT, x + 1, y + 2, 6, 2); px(OUT, x, y + 4, 8, 29 - y); px('#e8b57c', x + 3, y + 1, 2, 2); px('#c98a5c', x + 2, y + 3, 4, 2); px('#a0603f', x + 1, y + 5, 6, 26 - y); px('#c98a5c', x + 1, y + 5, 2, 26 - y); px('#74413a', x + 6, y + 5, 1, 26 - y); px('#8a4f3a', x + 3, y + 12 + x % 5, 2, 2); }
+    for (const y of [12, 22]) { px(OUT, 0, y - 1, 26, 4); px('#d9b27c', 0, y, 26, 2); px('#a8804f', 0, y + 1, 26, 1); }
+    return c;
+  };
+  const stonewall = () => {
+    const c = make(26, 32), g = c.getContext('2d'), px = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    shadow(g, 13, 28, 12, 3); px(OUT, 0, 5, 26, 25); px(OUT, 1, 0, 8, 6); px(OUT, 14, 0, 8, 6);
+    for (const x of [2, 15]) { px('#b9c0d2', x, 1, 6, 5); px('#d3dae2', x, 1, 6, 1); px('#8d93b0', x + 5, 2, 1, 4); }
+    for (let r = 0; r < 4; r++) for (let x = r % 2 ? -4 : 0; x < 26; x += 9) { const a = Math.max(1, x), w = Math.min(25, x + 8) - a; if (w > 0) { px(['#8d93b0', '#a3a9c2', '#7f86a3'][Math.floor(hash(x, r, 4) * 3)], a, 6 + r * 6, w, 5); px('#c4cbdc', a, 6 + r * 6, w, 1); } }
+    px('#6fc29a', 3, 26, 5, 2); px('#6fc29a', 17, 20, 3, 1);
+    return c;
+  };
+  const tower = stone => {
+    const c = make(40, 70), g = c.getContext('2d'), px = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+    shadow(g, 20, 64, 16, 4);
+    if (stone) { px(OUT, 7, 24, 26, 42); for (let r = 0; r < 7; r++) for (let x = r % 2 ? 4 : 8; x < 32; x += 8) { const a = Math.max(8, x), w = Math.min(32, x + 7) - a; if (w > 0) { px(['#8d93b0', '#a3a9c2', '#7f86a3'][Math.floor(hash(x, r, 9) * 3)], a, 25 + r * 6, w, 5); px('#c4cbdc', a, 25 + r * 6, w, 1); } } px(OUT, 17, 38, 6, 9); px('#1d1a33', 18, 39, 4, 7); }
+    else { for (const x of [8, 27]) { px(OUT, x - 1, 24, 6, 42); px('#a0603f', x, 25, 4, 40); px('#c98a5c', x, 25, 1, 40); } for (let i = 0; i < 15; i++) { px('#74413a', 12 + i, 34 + i, 2, 2); px('#8a4f3a', 26 - i, 34 + i, 2, 2); } px(OUT, 9, 50, 22, 4); px('#c98a5c', 10, 51, 20, 2); }
+    px(OUT, 3, 17, 34, 10); px(stone ? '#a3a9c2' : '#a86a4b', 4, 18, 32, 8); px(stone ? '#d3dae2' : '#d9a878', 4, 18, 32, 2);
+    for (let x = 9; x < 36; x += 6) px(stone ? '#7f86a3' : '#74413a', x, 20, 1, 6);
+    for (const x of [6, 31]) { px(OUT, x - 1, 8, 4, 10); px('#a0603f', x, 9, 2, 9); }
+    for (let y = 0; y < 11; y++) { const w = Math.round(3 + y * 1.5); for (let x = -w; x <= w; x++) px(Math.abs(x) === w || !y || y === 10 ? OUT : stone ? (x < 0 ? '#f08a8a' : '#c44a5e') : x < 0 ? '#f0cf82' : '#c49748', 20 + x, y, 1, 1); }
+    px('#ffd86b', 18, 12, 4, 4); px('#fff6cf', 19, 13, 2, 2);
+    return c;
+  };
   const totem = () => {
     const c = make(16, 44), g = c.getContext('2d'), px = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
     shadow(g, 8, 41, 6, 2);
@@ -503,7 +536,8 @@ const Art = (() => {
       blossom: leafTree(['#7a3b8c', '#b04fa5', '#e27ab8', '#ffb3cf'], 23, '#fff0d8'),
       pine: pine(), stump: stump(), rock1: rock(2), rock2: rock(9),
       crystal: crystal(['#2b93c9', '#48d8e8', '#a8fff4']), rose: crystal(['#a8449f', '#f074c0', '#ffc4e4']),
-      shroomA: mushroom(['#1f6fa8', '#2fa5cf', '#6fe3ea'], '#eaffff'), shroomB: mushroom(['#a33a5e', '#dc5a6c', '#ff9a86'], '#fff3d8'),
+      shroomA: mushroom(['#1f6fa8', '#2fa5cf', '#6fe3ea'], '#eaffff'), shroomB: mushroom(['#a33a5e', '#dc5a6c', '#ff9a86'], '#fff3d8'), shroomC: mushroom(['#8a5a34', '#b97c48', '#dba56c'], '#e8c08c'), shroomD: mushroom(['#4d2a7a', '#7d4fb0', '#a98ad8'], '#c9f04f'),
+      palisade: palisade(), stonewall: stonewall(), tower: tower(false), stonetower: tower(true),
       glowBlue: glow(40, '110,240,255'), glowPink: glow(40, '255,130,210'), glowGold: glow(12, '255,235,140'),
       ...icons, ...foes,
       ghost0: fromRows(ghostRows(['..obaaabbbbco...', '...obbobbocco...', '....oo.oo.oo....']), ICE), ghost1: fromRows(ghostRows(['...obaaabbbbco..', '...occobbobbo...', '....oo.oo.oo....']), ICE),
@@ -538,7 +572,7 @@ const Art = (() => {
       dart: fromRows(['r........s.', 'rwwwwwwwwss', 'r........s.'], { r: '#ff8a86', w: '#e8b57c', s: '#eaf6ff' }),
       musicOn: fromRows(['....wwwwwww.','....wwwwwww.','....w.....w.','....w.....w.','....w.....w.','....w.....w.','....w.....w.','..www...www.','.wwww..wwww.','.www...www..','............'], { w: '#f3ffe9' }), musicOff: fromRows(['....wwwwwww.','....wwwwwww.','....w.....w.','....w.....w.','....w..r..r.','....w..rrrr.','....w...rr..','..www...rr..','.wwww..rrrr.','.www...r..r.','............'], { w: '#8fb0a5', r: '#ff8a86' }),
       soundOn: fromRows(['.....ww.....', '....www..w..', '...wwww...w.', 'wwwwwww.w..w', 'wwwwwww..w.w', 'wwwwwww..w.w', 'wwwwwww..w.w', 'wwwwwww.w..w', '...wwww...w.', '....www..w..', '.....ww.....'], { w: '#f3ffe9' }),
-      soundOff: fromRows(['.....ww.....', '....www.....', '...wwww.....', 'wwwwwww.r..r', 'wwwwwww.rrrr', 'wwwwwww..rr.', 'wwwwwww..rr.', 'wwwwwww.rrrr', '...wwww.r..r', '....www.....', '.....ww.....'], { w: '#8fb0a5', r: '#ff8a86' }), fire, shield, sprout, flame, pouch, sun, moon, bubble: bubble(), glowFire: glow(24, '255,150,60'), bitDark: dot(2, '#9a6ad0'), bitFire: dot(2, '#ff9a3c'), bitGreen: dot(2, '#c9f08f'), wand, axe, sledge, house, arrow, arrowNo: fromRows(['ooooooooo', 'oyyyyyyyo', '.oyyyyyo.', '..oyyyo..', '...oyo...', '....o....'], { o: OUT, y: '#8d93b0' }), tuft,
+      soundOff: fromRows(['.....ww.....', '....www.....', '...wwww.....', 'wwwwwww.r..r', 'wwwwwww.rrrr', 'wwwwwww..rr.', 'wwwwwww..rr.', 'wwwwwww.rrrr', '...wwww.r..r', '....www.....', '.....ww.....'], { w: '#8fb0a5', r: '#ff8a86' }), fire, shield, sprout, smash: fromRows(['.....pp.....', '.p...pp...p.', '..p..ww..p..', '...wwwwww...', '...wyyyyw...', 'pppwyyyywppp', 'pppwyyyywppp', '...wyyyyw...', '...wwwwww...', '..p..ww..p..', '.p...pp...p.', '.....pp.....'], { p: '#e0559b', w: '#ffb3d6', y: '#fff6cf' }), flame, pouch, sun, moon, bubble: bubble(), glowFire: glow(24, '255,150,60'), bitDark: dot(2, '#9a6ad0'), bitFire: dot(2, '#ff9a3c'), bitGreen: dot(2, '#c9f08f'), wand, axe, sledge, house, arrow, arrowNo: fromRows(['ooooooooo', 'oyyyyyyyo', '.oyyyyyo.', '..oyyyo..', '...oyo...', '....o....'], { o: OUT, y: '#8d93b0' }), tuft,
       bitWood: dot(2, '#c98a5c'), bitStone: dot(2, '#d3dae2'), bitCrystal: dot(2, '#a8fff4'), bitLeaf: dot(2, '#ffc4e4'), bitWater: dot(1, '#e4fff8'),
     });
   };

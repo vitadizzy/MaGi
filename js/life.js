@@ -1,9 +1,9 @@
 // Dyr og småliv: harer og hjorte, man kan jage, sommerfugle og sne.
 const PREY = {
-  hare: { hp: 1, meat: 1, pelt: 1, run: 105, fear: 46, tall: 9 },
+  hare: { hp: 1, meat: 1, pelt: 1, run: 108, fear: 58, tall: 9 },
   deer: { hp: 4, meat: 3, pelt: 2, run: 100, fear: 105, tall: 22 },
 };
-const WILD = { forest: { hare: ['hare', 22], deer: ['deer', 9] }, wilds: { hare: ['hare', 22], deer: ['deer', 9] }, frost: { hare: ['snowhare', 16], deer: ['reindeer', 6] } };
+const WILD = { forest: { hare: ['hare', 16], deer: ['deer', 7] }, wilds: { hare: ['hare', 20], deer: ['deer', 8] }, frost: { hare: ['snowhare', 12], deer: ['reindeer', 5] } };
 // Dyr får kun unger, hvis der er mindst to tilbage. BREED: så hurtigt vokser flokken pr. døgn. SPARE: under den del lader kolonierne dem være.
 const BREED = { hare: .3, deer: .18 }, SPARE = .4;
 

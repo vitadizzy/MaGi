@@ -27,6 +27,8 @@
 
 <div id="tools" aria-label="Værktøj" hidden></div>
 
+<div id="spells" role="group" aria-label="Besværgelser" hidden></div>
+
 <section id="panel" aria-label="Byg" hidden>
   <p id="ptitle"></p>
   <div id="pieces"></div>
@@ -71,6 +73,15 @@
   </div>
 </section>
 
+<section id="cook" role="dialog" aria-modal="true" aria-label="Lav mad" hidden>
+  <div>
+    <h2>Lav mad</h2>
+    <p>Hvert tryk laver én. Rå svampe er giftige.</p>
+    <div id="recipes"></div>
+    <button id="cookbye">Gå fra bålet</button>
+  </div>
+</section>
+
 <section id="talk" role="dialog" aria-modal="true" aria-label="Tal med lejren" hidden>
   <div>
     <h2 id="tname"></h2>
@@ -90,7 +101,7 @@
 
 <main id="intro">
   <h1>MaGi</h1>
-  <p class="keys">Gå med WASD eller piletasterne. Skift værktøj og magi med 1 til 7, og brug det med mellemrum. Tryk B for at bygge, F for at spise, H for at tage en urt, og K for at sy en kappe. Rul med musen, eller tryk + og −, for at se mere eller mindre af verdenen.</p>
+  <p class="keys">Gå med WASD eller piletasterne. Skift værktøj med 1 til 4, og brug det med mellemrum. Tasten 1 tager tryllestaven og viser dine besværgelser. Tryk B for at bygge, F for at spise, H for at tage en urt, og K for at sy en kappe. Rul med musen, eller tryk + og −, for at se mere eller mindre af verdenen.</p>
   <p class="taps">Træk med venstre tommel for at gå. Vælg værktøj eller magi, og brug det med den lyserøde knap. Tryk på Byg for at bygge, og på luppen for at se mere eller mindre.</p>
   <div id="old" hidden><p id="oldsay"></p><button id="oldyes">Ja, hent den</button><button id="oldno"></button></div>
   <div id="mode" hidden>

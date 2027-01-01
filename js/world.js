@@ -94,12 +94,14 @@ const World = (() => {
     geode: { gives: 'crystal', hits: 8, n: 2, holds: 60, hw: 19, hh: 7, base: 43, glow: 'glowBlue' }, geodeRose: { gives: 'crystal', hits: 8, n: 2, holds: 60, hw: 19, hh: 7, base: 43, glow: 'glowPink' },
     boulder: { gives: 'stone', hits: 5, n: 3, holds: 150, hw: 20, hh: 8, base: 36 }, snowboulder: { gives: 'stone', hits: 5, n: 3, holds: 150, hw: 20, hh: 8, base: 36 },
     // Det, kolonierne bygger.
-    hut: { hw: 21, hh: 8, base: 44 }, cottage: { hw: 21, hh: 8, base: 46 }, banner: { hw: 0, hh: 0, base: 37 },
+    hut: { hw: 21, hh: 8, base: 44 }, cottage: { hw: 21, hh: 8, base: 46 }, palisade: { hw: 11, hh: 6, base: 29, wall: true }, stonewall: { hw: 11, hh: 6, base: 27, wall: true }, tower: { hw: 14, hh: 7, base: 64, wall: true, tower: true }, stonetower: { hw: 15, hh: 8, base: 64, wall: true, tower: true },
+    banner: { hw: 0, hh: 0, base: 37 },
     oak: { gives: 'wood', hits: 6, n: 4, hw: 6, hh: 4, base: 62 }, blossom: { gives: 'wood', hits: 6, n: 4, hw: 6, hh: 4, base: 62 },
     pine: { gives: 'wood', hits: 6, n: 4, hw: 5, hh: 4, base: 66 },
     rock1: { gives: 'stone', hits: 5, n: 3, hw: 11, hh: 5, base: 20 }, rock2: { gives: 'stone', hits: 5, n: 3, hw: 11, hh: 5, base: 20 },
     crystal: { gives: 'crystal', hits: 4, n: 2, hw: 10, hh: 4, base: 29, glow: 'glowBlue' }, rose: { gives: 'crystal', hits: 4, n: 2, hw: 10, hh: 4, base: 29, glow: 'glowPink' },
     shroomA: { gives: 'shroom', item: 'blue', hits: 1, n: 1, hw: 0, hh: 0, base: 17, glow: 'glowBlue' }, shroomB: { gives: 'shroom', item: 'red', hits: 1, n: 1, hw: 0, hh: 0, base: 17 },
+    shroomC: { gives: 'shroom', item: 'edible', hits: 1, n: 1, hw: 0, hh: 0, base: 17 }, shroomD: { gives: 'shroom', item: 'toxic', hits: 1, n: 1, hw: 0, hh: 0, base: 17 },
     herb: { gives: 'herb', item: 'herb', hits: 1, n: 1, hw: 0, hh: 0, base: 13 },
     bush: { gives: 'berry', item: 'berry', yield: 2, hits: 1, n: 1, hw: 0, hh: 0, base: 17, bare: 'bushBare' }, frostbush: { gives: 'berry', item: 'berry', yield: 2, hits: 1, n: 1, hw: 0, hh: 0, base: 17, bare: 'frostbushBare' },
     tuft: { hw: 0, hh: 0, base: 5 },
@@ -230,6 +232,17 @@ const World = (() => {
       for (const o of list.filter(rock).sort((a, b) => hash(a.x, a.y, 56) - hash(b.x, b.y, 56))) if (big.length < 7 && shore(o.x, o.y) > 24 && pathDist(o.x, o.y) > 36 && [...keep, ...big].every(p => Math.hypot(p.x - o.x, (p.y - o.y) * 1.3) > 52) && big.every(p => Math.hypot(p.x - o.x, p.y - o.y) > 130)) big.push(o);
       list = list.filter(o => big.includes(o) || !rock(o) || big.every(p => Math.hypot(p.x - o.x, (p.y - o.y) * 1.3) > 46)).map(o => big.includes(o) ? { ...o, kind: now === 'grotto' ? 'snowboulder' : 'boulder' } : o);
     }
+    // Der er halvt så mange røde svampe som før, og så gror der spisesvampe og giftsvampe, som er kommet til siden.
+    list = list.filter(o => o.kind !== 'shroomB' || hash(o.x, o.y, 57) < .5);
+    let m = 0; const dice = () => hash(m++, 95, now.length * 7 + now.charCodeAt(0)), fungi = [];
+    const sow = (kind, want, gap) => { for (let i = 0, got = 0; i < 2500 && got < want; i++) {
+      const x = Math.round(70 + dice() * (A.w - 140)), y = Math.round(96 + dice() * (A.h - 156));
+      if (shore(x, y) < 9 || pathDist(x, y) < 13 || (now === 'forest' && Math.hypot(x - START.x, y - START.y) < (kind === 'shroomD' ? 700 : 130)) || A.gen.some(c => Math.hypot(c.x - x, c.y - y) < 80)) continue;
+      if (fungi.some(o => Math.hypot(o.x - x, o.y - y) < gap) || list.some(o => o.kind !== 'tuft' && Math.hypot(o.x - x, (o.y - y) * 1.3) < 22)) continue;
+      fungi.push({ kind, x, y }); got++;
+    } };
+    sow('shroomC', { forest: 16, wilds: 18, frost: 6, cave: 3, grotto: 2 }[now], 170); sow('shroomD', { forest: 4, wilds: 9, frost: 3, cave: 4, grotto: 4 }[now], 150);
+    list.push(...fungi);
     // Plads til porte og nye lejre, som er kommet til efter, at verdenen blev lavet.
     const made = A.camps.filter(c => c.made), gates = A.gates.slice(now === 'forest' ? 2 : 1);
     list = list.filter(o => !gates.some(g => Math.abs(g.x - o.x) < 46 && o.y > g.y - 34 && o.y < g.y + 60) && !(solid(o) && made.some(c => Math.hypot(c.x - o.x, c.y - o.y) < c.r + 6)));
